@@ -5,10 +5,11 @@ import { ui } from './settings.js'
 import { act } from './actions.js'
 
 const BUTTONS = { 0: 'exp:calm', 2: 'exp:smile', 3: 'exp:surp', 1: 'exp:angry', 4: 'puppet', 5: 'hb', 8: 'lower', 9: 'play', 12: 'gaze:cycle' }
+/** [бутон, ключ за превод на действието] — бутон 'stick' също се превежда. */
 export const GAMEPAD_HELP = [
-  ['A', 'Спокоен'], ['X', 'Усмивка'], ['Y', 'Изненада'], ['B', 'Яд'],
-  ['LB', 'Смени куклата'], ['RB', 'Хедбенг'], ['Back', 'Лента'], ['Start', 'Пусни / пауза'],
-  ['↑', 'Поглед: следващ'], ['Лява палка', 'Накъде гледа']
+  ['A', 'act.exp:calm'], ['X', 'act.exp:smile'], ['Y', 'act.exp:surp'], ['B', 'act.exp:angry'],
+  ['LB', 'act.puppet'], ['RB', 'act.hb'], ['Back', 'act.lower'], ['Start', 'act.play'],
+  ['↑', 'act.gaze:cycle'], ['stick', 'help.stickGaze']
 ]
 
 const prev = []

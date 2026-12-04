@@ -3,64 +3,71 @@
     <q-card class="dlg">
       <q-card-section class="row items-start no-wrap">
         <div class="col">
-          <div class="display text-h5">{{ ui.episode.id ? 'Нов епизод' : 'Здрасти! Какво правим днес?' }}</div>
-          <div class="muted q-mt-xs">Избери вид — пътечките и кадърът се нагласят сами. Визията на куклите остава.</div>
+          <div class="display text-h5">{{ ui.episode.id ? t('welcome.newTitle') : t('welcome.title') }}</div>
+          <div class="muted q-mt-xs">{{ t('welcome.lead') }}</div>
         </div>
-        <q-btn v-if="ui.episode.id" flat round dense icon="close" aria-label="Затвори" v-close-popup />
+        <q-btn-toggle
+          v-if="!ui.episode.id" :model-value="locale" :options="langs" dense no-caps unelevated class="lang q-mr-sm"
+          color="transparent" text-color="grey-5" toggle-color="grey-9" toggle-text-color="white" @update:model-value="setLocale"
+        />
+        <q-btn v-if="ui.episode.id" flat round dense icon="close" :aria-label="t('common.close')" v-close-popup />
       </q-card-section>
 
       <q-card-section class="q-pt-none">
         <router-link v-if="$q.screen.lt.md" to="/quick" class="quick" @click="P.welcomed = true; ui.dlg.welcome = false">
           <q-icon name="bolt" size="26px" />
-          <span><b>На телефон? Бърз клип</b><br><small>3 стъпки: глас, визия, видео. Без пътечки.</small></span>
+          <span><b>{{ t('welcome.quick') }}</b><br><small>{{ t('welcome.quickText') }}</small></span>
           <q-icon name="arrow_forward" />
         </router-link>
-        <div class="tpls" role="radiogroup" aria-label="Вид епизод">
+        <div class="tpls" role="radiogroup" :aria-label="t('welcome.kind')">
           <button
-            v-for="t in TEMPLATES" :key="t.id" type="button" class="tpl" :class="{ on: tpl === t.id }"
-            role="radio" :aria-checked="tpl === t.id ? 'true' : 'false'" @click="tpl = t.id"
+            v-for="x in TEMPLATES" :key="x.id" type="button" class="tpl" :class="{ on: tpl === x.id }"
+            role="radio" :aria-checked="tpl === x.id ? 'true' : 'false'" @click="tpl = x.id"
           >
-            <q-icon :name="t.icon" size="26px" />
-            <b class="display">{{ t.title }}</b>
-            <span>{{ t.text }}</span>
+            <q-icon :name="x.icon" size="26px" />
+            <b class="display">{{ t(`tpl.${x.id}.title`) }}</b>
+            <span>{{ t(`tpl.${x.id}.text`) }}</span>
           </button>
         </div>
 
         <div class="row q-col-gutter-sm q-mt-md">
           <div class="col-12">
-            <q-input v-model="f.name" filled dense dark label="Име на епизода" :placeholder="current.title" maxlength="60" />
+            <q-input v-model="f.name" filled dense dark :label="t('layout.episodeName')" :placeholder="t(`tpl.${tpl}.title`)" maxlength="60" />
           </div>
           <template v-if="tpl !== 'blank'">
-            <div class="col-12 col-sm-6"><q-input v-model="f.band" filled dense dark label="За коя група" maxlength="40" /></div>
-            <div class="col-12 col-sm-6"><q-input v-model="f.info" filled dense dark label="Жанр, град, година" maxlength="48" /></div>
+            <div class="col-12 col-sm-6"><q-input v-model="f.band" filled dense dark :label="t('welcome.band')" maxlength="40" /></div>
+            <div class="col-12 col-sm-6"><q-input v-model="f.info" filled dense dark :label="t('settings.info')" maxlength="48" /></div>
           </template>
           <template v-if="tpl === 'intv'">
-            <div class="col-12 col-sm-6"><q-input v-model="f.guestName" filled dense dark label="Име на госта" maxlength="40" /></div>
-            <div class="col-12 col-sm-6"><q-input v-model="f.guestRole" filled dense dark label="Роля (напр. вокал)" maxlength="48" /></div>
+            <div class="col-12 col-sm-6"><q-input v-model="f.guestName" filled dense dark :label="t('settings.guestName')" maxlength="40" /></div>
+            <div class="col-12 col-sm-6"><q-input v-model="f.guestRole" filled dense dark :label="t('welcome.guestRole')" maxlength="48" /></div>
           </template>
         </div>
-        <p v-if="tpl === 'review'" class="note">Гласът ти ще започне на 10-ата секунда — после го местиш с влачене по пътечката.</p>
+        <p v-if="tpl === 'review'" class="note">{{ t('welcome.reviewNote') }}</p>
       </q-card-section>
 
       <q-card-actions class="q-px-md q-pb-md">
         <q-space />
-        <q-btn v-if="!ui.episode.id" flat no-caps label="Само разгледай" color="grey-5" @click="explore" />
-        <q-btn unelevated no-caps color="primary" text-color="dark" icon-right="arrow_forward" label="Започни" @click="create" />
+        <q-btn v-if="!ui.episode.id" flat no-caps :label="t('welcome.explore')" color="grey-5" @click="explore" />
+        <q-btn unelevated no-caps color="primary" text-color="dark" icon-right="arrow_forward" :label="t('welcome.start')" @click="create" />
       </q-card-actions>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { S, P, ui } from '@/host/settings.js'
 import { TEMPLATES, newEpisode } from '@/host/episodes.js'
+import { useI18n } from 'vue-i18n'
+import { LOCALES, setLocale } from '@/i18n/index.js'
 
 const $q = useQuasar()
+const { t, locale } = useI18n()
+const langs = LOCALES.map(l => ({ label: l.label, value: l.value }))
 const tpl = ref('narr')
 const f = reactive({ name: '', band: '', info: '', guestName: '', guestRole: '' })
-const current = computed(() => TEMPLATES.find(t => t.id === tpl.value))
 
 // при отваряне: предложи текущите имена
 watch(() => ui.dlg.welcome, open => {
@@ -76,11 +83,12 @@ function create () {
   ui.dlg.welcome = false
 }
 
-function explore () { newEpisode('blank', { name: 'Проба' }); ui.dlg.welcome = false }
+function explore () { newEpisode('blank', { name: t('welcome.trial') }); ui.dlg.welcome = false }
 </script>
 
 <style scoped lang="scss">
 .dlg { background: var(--panel); width: 720px; max-width: 96vw; }
+.lang { border: 1px solid var(--line); border-radius: 6px; :deep(.q-btn) { min-width: 38px; font-weight: 600; } }
 .quick {
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px;
   border-radius: 10px; background: var(--acc); color: #140806; text-decoration: none;

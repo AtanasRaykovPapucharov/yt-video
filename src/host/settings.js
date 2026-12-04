@@ -44,6 +44,9 @@ export const DEFAULTS = {
 }
 
 export const PREF_DEFAULTS = {
+  lang: 'bg',           // език на интерфейса: bg | en
+  split: 68,            // % от височината за сцената (останалото — пътечките)
+  mtab: 'tracks',       // телефон/таблет: отворен раздел (tracks | puppet)
   autopilot: true,      // автоматичен поглед, хедбенг при соло на музиката, леки усмивки
   safe: true,           // зони за бутоните на YouTube в прегледа (Shorts)
   marker: true,         // показва коя кукла управляваш (само в прегледа)
@@ -89,10 +92,10 @@ export const emptyCh = () => ({ kind: 'none', name: '', dur: 0 }) // kind: none 
 
 /** Състояние на интерфейса (не се пази). */
 export const ui = reactive({
-  settings: false,      // чекмедже с настройки (ляво)
+  settings: false,      // чекмедже с настройки (дясно, отваря се с бутон)
   dragging: false,      // влачи се файл над прозореца
   timeline: true,       // лентата отдолу е разгъната
-  panel: true,          // панел на кукловода (дясно)
+  panel: true,          // панел на кукловода (ляво, по подразбиране отворен)
   ch: { music: emptyCh(), narr: emptyCh(), intv: emptyCh() },
   waveVer: 0,           // расте, когато се появи нова вълнова форма
   status: '',           // кратък ред под лентата
@@ -109,6 +112,8 @@ export const ui = reactive({
 
   take: false,          // „Дубъл“ е включен — действията се записват в пътечката
   perfVer: 0,           // расте при промяна на пътечката „Кукловод“
+  canUndo: false,
+  canRedo: false,
   calibrating: '',      // id на гласа, който се калибрира
 
   // кукловод
@@ -120,10 +125,13 @@ export const ui = reactive({
   autoHb: false,        // автопилотът е пуснал хедбенг
 
   // епизод
-  episode: { id: '', name: 'Нов епизод', saved: true },
+  episode: { id: '', name: '', saved: true },
 
   // прозорци
-  dlg: { welcome: false, episodes: false, thumb: false, help: false, midi: false },
+  dlg: { welcome: false, episodes: false, thumb: false, help: false, midi: false, account: false },
+
+  // облак (Supabase) — само ако е настроен
+  cloud: { enabled: false, user: null, syncing: false, error: '' },
 
   // входни устройства
   midi: { state: 'off', inputs: [], learn: '' },   // off | on | denied | none

@@ -2,7 +2,7 @@
   <div class="pp">
     <!-- коя кукла -->
     <section>
-      <div class="sec-title">Кукла <span class="kbd">Q</span></div>
+      <div class="sec-title">{{ t('pp.puppet') }} <span class="kbd">Q</span></div>
       <div class="who">
         <button
           v-for="p in puppetsList" :key="p.id" type="button" class="who-btn"
@@ -14,7 +14,7 @@
           </span>
           <span class="who-txt">
             <b>{{ p.label }}</b>
-            <small>{{ p.disabled ? 'само при интервю' : EXP_LABELS[ui.exp[p.id]] }}</small>
+            <small>{{ p.disabled ? t('pp.onlyInterview') : t('exp.' + ui.exp[p.id]) }}</small>
           </span>
         </button>
       </div>
@@ -22,14 +22,14 @@
 
     <!-- изражения -->
     <section>
-      <div class="sec-title">Изражение · {{ activeLabel }}</div>
+      <div class="sec-title">{{ t('pp.expression') }} · {{ activeLabel }}</div>
       <div class="pad">
         <button
           v-for="(x, i) in EXP_ORDER" :key="x" type="button" class="pad-btn" :class="{ on: currentExp === x }"
           :aria-pressed="currentExp === x ? 'true' : 'false'" @click="act('exp:' + x)"
         >
           <ExprFace :exp="x" :size="40" />
-          <span>{{ EXP_LABELS[x] }}</span>
+          <span>{{ t('exp.' + x) }}</span>
           <span class="kbd">{{ i + 1 }}</span>
         </button>
       </div>
@@ -37,60 +37,60 @@
 
     <!-- поглед и движение -->
     <section>
-      <div class="sec-title">Поглед <span class="kbd">G</span></div>
+      <div class="sec-title">{{ t('pp.gaze') }} <span class="kbd">G</span></div>
       <q-btn-toggle
         :model-value="ui.gaze" :options="gazeOpts" spread no-caps unelevated dense
         color="grey-10" text-color="grey-4" toggle-color="secondary" toggle-text-color="dark"
         @update:model-value="v => act('gaze:' + v)"
       />
-      <div class="muted small q-mt-xs">Или влачи по сцената — активната кукла гледа натам.</div>
+      <div class="muted small q-mt-xs">{{ t('pp.gazeHint') }}</div>
 
       <div class="row q-col-gutter-sm q-mt-sm">
         <div class="col-6">
           <q-btn class="full-width big" no-caps unelevated :color="hbOn ? 'primary' : 'grey-10'" :text-color="hbOn ? 'dark' : 'grey-3'" :aria-pressed="ui.hb ? 'true' : 'false'" @click="act('hb')">
-            <span class="nw"><q-icon name="bolt" class="q-mr-xs" />Хедбенг<span class="kbd">H</span></span>
+            <span class="nw"><q-icon name="bolt" class="q-mr-xs" />{{ t('act.hb') }}<span class="kbd">H</span></span>
           </q-btn>
         </div>
         <div class="col-6">
           <q-btn class="full-width big" no-caps unelevated :color="ui.lower ? 'primary' : 'grey-10'" :text-color="ui.lower ? 'dark' : 'grey-3'" :aria-pressed="ui.lower ? 'true' : 'false'" @click="act('lower')">
-            <span class="nw"><q-icon name="subtitles" class="q-mr-xs" />Лента<span class="kbd">L</span></span>
+            <span class="nw"><q-icon name="subtitles" class="q-mr-xs" />{{ t('pp.lower') }}<span class="kbd">L</span></span>
           </q-btn>
         </div>
       </div>
-      <div v-if="ui.autoHb && !ui.hb" class="auto-note">Автопилотът пусна хедбенг на музиката</div>
+      <div v-if="ui.autoHb && !ui.hb" class="auto-note">{{ t('pp.autoHbNote') }}</div>
     </section>
 
     <!-- кадър -->
     <section>
-      <div class="sec-title">Кадър</div>
+      <div class="sec-title">{{ t('pp.shot') }}</div>
       <q-btn-toggle
         v-model="S.scene" :options="sceneOpts" spread no-caps unelevated dense
         color="grey-10" text-color="grey-4" toggle-color="secondary" toggle-text-color="dark"
       />
-      <div class="muted small q-mt-xs">„Авто“ показва госта, щом пътечката „Интервю“ има звук.</div>
+      <div class="muted small q-mt-xs">{{ t('pp.shotHint') }}</div>
     </section>
 
     <!-- автопилот и ритъм -->
     <section>
       <q-toggle v-model="P.autopilot" color="primary" class="tgl">
-        <span><b>Автопилот</b><br><small class="muted">Хедбенг на силната музика, леки усмивки, докато мълчат</small></span>
+        <span><b>{{ t('pp.autopilot') }}</b><br><small class="muted">{{ t('pp.autopilotHint') }}</small></span>
       </q-toggle>
-      <div class="sec-title q-mt-sm">Кимане с ритъма · {{ nodLabel }}</div>
-      <q-slider v-model="S.nod" :min="0" :max="1" :step="0.05" color="primary" dense aria-label="Кимане с ритъма" />
+      <div class="sec-title q-mt-sm">{{ t('pp.nod') }} · {{ nodLabel }}</div>
+      <q-slider v-model="S.nod" :min="0" :max="1" :step="0.05" color="primary" dense :aria-label="t('pp.nod')" />
     </section>
 
     <!-- контролери -->
     <section>
-      <div class="sec-title">Контролери</div>
+      <div class="sec-title">{{ t('pp.controllers') }}</div>
       <div class="ctrl">
         <q-icon name="piano" size="18px" :color="ui.midi.state === 'on' ? 'positive' : 'grey-6'" />
         <span class="col">{{ midiText }}</span>
-        <q-btn flat dense no-caps color="secondary" :label="ui.midi.state === 'on' ? 'Настрой' : 'Свържи'" @click="ui.dlg.midi = true" />
+        <q-btn flat dense no-caps color="secondary" :label="ui.midi.state === 'on' ? t('pp.setup') : t('pp.connect')" @click="ui.dlg.midi = true" />
       </div>
       <div class="ctrl">
         <q-icon name="sports_esports" size="18px" :color="ui.pad.connected ? 'positive' : 'grey-6'" />
-        <span class="col">{{ ui.pad.connected ? ui.pad.name || 'Геймпад' : 'Геймпад: натисни бутон, за да го видя' }}</span>
-        <q-btn flat dense no-caps color="secondary" label="Бутони" @click="ui.dlg.help = true" />
+        <span class="col">{{ ui.pad.connected ? ui.pad.name || t('pp.gamepad') : t('pp.gamepadHint') }}</span>
+        <q-btn flat dense no-caps color="secondary" :label="t('pp.buttons')" @click="ui.dlg.help = true" />
       </div>
     </section>
   </div>
@@ -100,31 +100,34 @@
 import { computed } from 'vue'
 import ExprFace from '@/components/ExprFace.vue'
 import { S, P, ui, isDuo } from '@/host/settings.js'
-import { act, setPuppet, EXP_ORDER, EXP_LABELS, GAZE_ORDER, GAZE_LABELS } from '@/host/actions.js'
+import { act, setPuppet, EXP_ORDER, GAZE_ORDER } from '@/host/actions.js'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const duo = computed(() => isDuo())
 const puppetsList = computed(() => [
-  { id: 'host', label: 'Водещ', look: S.host, disabled: false },
-  { id: 'guest', label: 'Гост', look: S.guest, disabled: !duo.value }
+  { id: 'host', label: t('track.hostCap'), look: S.host, disabled: false },
+  { id: 'guest', label: t('track.guestCap'), look: S.guest, disabled: !duo.value }
 ])
 const activeWho = computed(() => (ui.puppet === 'guest' && duo.value ? 'guest' : 'host'))
-const activeLabel = computed(() => (activeWho.value === 'guest' ? 'гост' : 'водещ'))
+const activeLabel = computed(() => t(activeWho.value === 'guest' ? 'track.guest' : 'track.host'))
 const currentExp = computed(() => ui.exp[activeWho.value])
 const hbOn = computed(() => ui.hb)
-const gazeOpts = GAZE_ORDER.map(v => ({ label: GAZE_LABELS[v], value: v }))
-const sceneOpts = [{ label: 'Авто', value: 'auto' }, { label: 'Соло', value: 'solo' }, { label: 'Интервю', value: 'duo' }]
-const nodLabel = computed(() => (S.nod < 0.05 ? 'няма' : S.nod < 0.4 ? 'леко' : S.nod < 0.8 ? 'здраво' : 'хедбенг'))
-const midiText = computed(() => ({
-  on: 'MIDI: ' + (ui.midi.inputs.join(', ') || 'свързан'),
-  none: 'MIDI: няма включен контролер',
-  denied: 'MIDI: достъпът е отказан',
-  unsupported: 'MIDI: браузърът не поддържа',
-  off: 'MIDI контролер (пад, клавиатура)'
-})[ui.midi.state] || 'MIDI')
+const gazeOpts = computed(() => GAZE_ORDER.map(v => ({ label: t('gaze.' + v), value: v })))
+const sceneOpts = computed(() => [{ label: t('scene.auto'), value: 'auto' }, { label: t('scene.solo'), value: 'solo' }, { label: t('scene.duo'), value: 'duo' }])
+const nodLabel = computed(() => t('nod.' + (S.nod < 0.05 ? 'none' : S.nod < 0.4 ? 'light' : S.nod < 0.8 ? 'hard' : 'bang')))
+const midiText = computed(() => ui.midi.state === 'on'
+  ? 'MIDI: ' + (ui.midi.inputs.join(', ') || t('midi.connected'))
+  : t('midi.short.' + (ui.midi.state || 'off')))
 </script>
 
 <style scoped lang="scss">
-.pp { padding: 6px 14px 20px; }
+.pp { padding: 6px 14px 20px; padding-top: 10px; container-type: inline-size; }
+// широко (таблет, раздел „Кукловод“): 4 изражения на ред
+@container (min-width: 520px) {
+  .pad { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 section { padding: 12px 0; border-bottom: 1px solid var(--line); &:last-child { border-bottom: 0; } }
 .sec-title { font: 600 12px Rubik, sans-serif; color: var(--mute); margin-bottom: 8px; display: flex; align-items: center; gap: 4px; }
 .small { font-size: 12px; }

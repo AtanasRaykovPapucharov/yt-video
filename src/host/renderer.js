@@ -6,6 +6,7 @@ import { pollGamepad } from './gamepad.js'
 import { drawHost } from './character.js'
 import { buildBackground, drawLiveBackground } from './scene.js'
 import { clamp, fitFont, inkFor, timecode } from './util.js'
+import { t as tr } from '@/i18n/index.js'
 
 // Изражения: brow — наклон на веждите, browY — височина, smile — извивка на устата,
 // eye — колко са отворени очите, mouth — базово отваряне на устата.
@@ -289,7 +290,7 @@ function drawOverlay (t, L, duo) {
     octx.fillStyle = acc
     octx.beginPath(); octx.moveTo(-14 * k, -18 * k); octx.lineTo(14 * k, -18 * k); octx.lineTo(0, 0); octx.closePath(); octx.fill()
     octx.font = `800 ${17 * k}px Unbounded, sans-serif`; octx.textAlign = 'center'
-    octx.fillText(ui.puppet === 'guest' ? 'ГОСТ' : 'ВОДЕЩ', 0, -28 * k)
+    octx.fillText(tr(ui.puppet === 'guest' ? 'overlay.guest' : 'overlay.host'), 0, -28 * k)
     octx.restore()
   }
   // зони, които бутоните на YouTube Shorts закриват
@@ -300,7 +301,7 @@ function drawOverlay (t, L, duo) {
     const zones = [[W * 0.84, H * 0.42, W * 0.16, H * 0.42], [0, H * 0.82, W * 0.84, H * 0.18]]
     for (const [x, y, w, h] of zones) { octx.fillRect(x, y, w, h); octx.strokeRect(x, y, w, h) }
     octx.fillStyle = 'rgba(255,255,255,.8)'; octx.font = `600 ${14 * k}px Rubik, sans-serif`
-    octx.fillText('бутони на YouTube', 16 * k, H * 0.82 + 26 * k)
+    octx.fillText(tr('overlay.ytButtons'), 16 * k, H * 0.82 + 26 * k)
     octx.restore()
   }
 }

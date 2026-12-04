@@ -36,3 +36,30 @@ body {
 // Quasar диалози и менюта в тъмната тема
 .q-menu, .q-dialog__inner > .q-card { color: var(--ink); }
 .q-menu { background: #24211e; }
+
+// ---------------------------------------------------------------- скролери
+// Всички скролери изглеждат като q-scroll-area в чекмеджето:
+// 10px, бял плъзгач с прозрачност .2 (.3 при посочване, .5 при влачене), заобляне 3px, без коловоз.
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .3); }
+::-webkit-scrollbar-thumb:active { background: rgba(255, 255, 255, .5); }
+// Firefox няма ::-webkit-scrollbar — най-близкото: тънък и със същия цвят.
+// (В Chrome стандартните свойства биха изключили горните, затова само тук.)
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .2) transparent; }
+}
+
+// ---------------------------------------------------------------- телефон
+// диалозите на цял екран и листовете отдолу заемат цялата ширина
+.q-dialog__inner--maximized > .q-card { width: 100% !important; max-width: 100% !important; }
+.q-dialog__inner--bottom > .q-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  border-radius: 14px 14px 0 0 !important;
+  padding-bottom: env(safe-area-inset-bottom);
+  max-height: 88vh;
+}
+// изрез на екрана (iPhone): горната лента не влиза под него
+.q-header { padding-top: env(safe-area-inset-top); }

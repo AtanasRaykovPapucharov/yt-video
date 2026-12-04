@@ -7,9 +7,10 @@ import { watch } from 'vue'
 import { Notify } from 'quasar'
 import { S, ui, emptyCh } from './settings.js'
 import { clamp, fmtDur } from './util.js'
+import { t } from '@/i18n/index.js'
 
 export const CHANNELS = ['music', 'narr', 'intv']
-export const CHANNEL_NAMES = { music: 'Музика', narr: 'Разказ', intv: 'Интервю' }
+export const chName = id => t('track.' + id)
 
 let actx = null
 let dest = null
@@ -122,10 +123,10 @@ export const isAudioFile = f => !!f && ((f.type || '').startsWith('audio/') || (
  * Зарежда файл (или Blob от запазен епизод) в пътечка.
  * autoCalibrate — устните на гласа се нагласят сами (не и при отваряне на запазен епизод).
  */
-export function loadFile (id, f, name = f?.name || 'запис', autoCalibrate = true) {
+export function loadFile (id, f, name = f?.name || 'audio', autoCalibrate = true) {
   if (!f) return
   if (!isAudioFile(f) && !(f instanceof Blob && !f.name)) {
-    Notify.create({ message: `„${name}“ не е звуков файл`, caption: 'Пробвай MP3, M4A, WAV или OGG.', color: 'grey-9', position: 'top' })
+    Notify.create({ message: t('note.notAudio', { name }), caption: t('note.tryFormats'), color: 'grey-9', position: 'top' })
     return
   }
   ensureCtx()
@@ -140,7 +141,7 @@ export function loadFile (id, f, name = f?.name || 'запис', autoCalibrate =
     c.elSrc.connect(c.gain)
     c.el.addEventListener('error', () => {
       if (ui.ch[id].kind !== 'file' || !c.el.getAttribute('src')) return
-      Notify.create({ message: `${CHANNEL_NAMES[id]}: браузърът не може да пусне „${ui.ch[id].name}“`, caption: 'Пробвай MP3 или WAV.', color: 'negative', position: 'top' })
+      Notify.create({ message: t('note.cantPlay', { track: chName(id), name: ui.ch[id].name }), caption: t('note.tryMp3'), color: 'negative', position: 'top' })
       clearChannel(id)
     })
   }
@@ -174,12 +175,12 @@ export async function useMic (id) {
     c.monitor.gain.value = 0
     delete files[id]
     delete waves[id]
-    ui.ch[id] = { kind: 'mic', name: 'Микрофон на живо', dur: 0 }
+    ui.ch[id] = { kind: 'mic', name: 'mic', dur: 0 }
     ui.waveVer++
     recalcDuration()
-    Notify.create({ message: `${CHANNEL_NAMES[id]}: микрофонът е включен`, caption: 'Натисни „Калибрирай“ и говори 4 секунди.', color: 'grey-9', position: 'top' })
+    Notify.create({ message: t('note.micOn', { track: chName(id) }), caption: t('note.micOnHint'), color: 'grey-9', position: 'top' })
   } catch {
-    Notify.create({ message: 'Няма достъп до микрофона', caption: 'Разреши го от иконата в адресната лента (нужни са https или localhost).', color: 'negative', position: 'top' })
+    Notify.create({ message: t('note.noMic'), caption: t('note.noMicHint'), color: 'negative', position: 'top' })
   }
 }
 
@@ -217,7 +218,7 @@ export async function calibrate (id, quiet = false) {
   let res = null
   if (kind === 'file') {
     const w = waves[id]
-    if (!w) { Notify.create({ message: 'Изчакай звукът да се зареди', color: 'grey-9', position: 'top' }); return }
+    if (!w) { Notify.create({ message: t('note.waitLoad'), color: 'grey-9', position: 'top' }); return }
     res = lipFrom(w.frames)
   } else if (kind === 'mic') {
     ui.calibrating = id
@@ -231,11 +232,11 @@ export async function calibrate (id, quiet = false) {
   }
   if (!res) {
     if (quiet) return
-    Notify.create({ message: 'Не стигна глас за калибриране', caption: kind === 'mic' ? 'Говори по-високо 4 секунди.' : 'Записът е твърде тих или празен.', color: 'grey-9', position: 'top' })
+    Notify.create({ message: t('note.calFail'), caption: kind === 'mic' ? t('note.calFailMic') : t('note.calFailFile'), color: 'grey-9', position: 'top' })
     return
   }
   Object.assign(S.lip[id], res)
-  if (!quiet) Notify.create({ message: `${CHANNEL_NAMES[id]}: устните са нагласени`, caption: `праг ${res.gate}, чувствителност ${res.gain}`, color: 'positive', textColor: 'dark', position: 'top' })
+  if (!quiet) Notify.create({ message: t('note.calOk', { track: chName(id) }), caption: t('note.calOkCaption', { gate: res.gate, gain: res.gain }), color: 'positive', textColor: 'dark', position: 'top' })
 }
 
 /* ---------- обща лента ---------- */

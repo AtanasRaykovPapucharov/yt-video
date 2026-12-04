@@ -1,26 +1,30 @@
 // Всички действия на кукловода на едно място — клавиши, бутони, MIDI и геймпад викат act().
 import { S, ui, isDuo } from './settings.js'
 import { togglePlay, seek, position } from './mixer.js'
-import { perform, toggleTake } from './performance.js'
+import { perform, toggleTake, undo, redo } from './performance.js'
 
 export const EXP_ORDER = ['calm', 'smile', 'surp', 'angry']
-export const EXP_LABELS = { calm: 'Спокоен', smile: 'Усмивка', surp: 'Изненада', angry: 'Яд' }
 export const GAZE_ORDER = ['auto', 'camera', 'partner']
-export const GAZE_LABELS = { auto: 'Авто', camera: 'Камера', partner: 'Към другия' }
 
-/** Списък за MIDI „научи“ и подсказката с клавиши. */
+/**
+ * Списък за MIDI „научи“ и подсказката с клавиши.
+ * Етикетът е ключ за превод: t('act.' + id) — напр. act['exp:calm'].
+ * key: 'space' се превежда (интервал / Space).
+ */
 export const ACTIONS = [
-  { id: 'exp:calm', label: 'Спокоен', key: '1' },
-  { id: 'exp:smile', label: 'Усмивка', key: '2' },
-  { id: 'exp:surp', label: 'Изненада', key: '3' },
-  { id: 'exp:angry', label: 'Яд', key: '4' },
-  { id: 'puppet', label: 'Смени куклата', key: 'Q' },
-  { id: 'gaze:cycle', label: 'Поглед: следващ', key: 'G' },
-  { id: 'hb', label: 'Хедбенг', key: 'H' },
-  { id: 'lower', label: 'Лента с надписи', key: 'L' },
-  { id: 'take', label: 'Дубъл вкл./изкл.', key: 'R' },
-  { id: 'play', label: 'Пусни / пауза', key: 'интервал' },
-  { id: 'home', label: 'Към началото', key: 'Home' }
+  { id: 'exp:calm', key: '1' },
+  { id: 'exp:smile', key: '2' },
+  { id: 'exp:surp', key: '3' },
+  { id: 'exp:angry', key: '4' },
+  { id: 'puppet', key: 'Q' },
+  { id: 'gaze:cycle', key: 'G' },
+  { id: 'hb', key: 'H' },
+  { id: 'lower', key: 'L' },
+  { id: 'take', key: 'R' },
+  { id: 'play', key: 'space' },
+  { id: 'home', key: 'Home' },
+  { id: 'undo', key: 'Ctrl+Z' },
+  { id: 'redo', key: 'Ctrl+Shift+Z' }
 ]
 
 export function setPuppet (p) {
@@ -49,6 +53,10 @@ export function act (name) {
     if (!ui.recording && !ui.countdown) togglePlay()
   } else if (name === 'home') {
     if (!ui.recording && !ui.countdown) seek(0)
+  } else if (name === 'undo') {
+    if (!ui.recording) undo()
+  } else if (name === 'redo') {
+    if (!ui.recording) redo()
   } else if (name === 'back') {
     if (!ui.recording) seek(position() - 2)
   } else if (name === 'fwd') {

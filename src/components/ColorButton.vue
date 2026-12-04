@@ -1,6 +1,6 @@
 <template>
   <q-btn
-    unelevated no-caps class="full-width" icon-right="palette" label="Цвят"
+    unelevated no-caps class="full-width" icon-right="palette" :label="t('look.color')"
     :style="{ background: model, color: inkFor(model) }"
   >
     <q-popup-proxy cover>
@@ -11,6 +11,9 @@
 
 <script setup>
 import { inkFor } from '@/host/util.js'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const model = defineModel({ type: String, required: true })
 defineProps({ palette: { type: Array, default: () => [] } })

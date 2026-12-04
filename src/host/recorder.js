@@ -6,6 +6,7 @@ import { ensureCtx, getDest, hasFiles, stop as stopTransport, play, onEnded } fr
 import { syncTo } from './performance.js'
 import { getCanvas, getSize } from './renderer.js'
 import { fmtDur } from './util.js'
+import { t } from '@/i18n/index.js'
 
 let rec = null
 let chunks = []
@@ -33,7 +34,7 @@ export function startExport () {
   if (ui.countdown) { clearInterval(cdTimer); ui.countdown = 0; return }
   if (ui.recording) { stopRecording(); return }
   if (!canRecord()) {
-    ui.status = 'Този браузър не може да записва видео. Пробвай Chrome, Edge или Firefox.'
+    ui.status = t('status.noRecorder')
     return
   }
   ensureCtx()
@@ -72,8 +73,8 @@ function begin () {
     const s = (performance.now() - rt.recStart) / 1000
     ui.recTime = fmtDur(s)
     ui.status = followsTransport
-      ? `Записвам ${fmtDur(s)} от ${fmtDur(ui.dur + 1.3)}. Спира сам в края. Остави таба видим.`
-      : `Записвам ${fmtDur(s)}. Натисни „Спри“, когато свършиш.`
+      ? t('status.recAuto', { t: fmtDur(s), total: fmtDur(ui.dur + 1.3) })
+      : t('status.recManual', { t: fmtDur(s) })
   }, 250)
 
   if (followsTransport) setTimeout(() => { if (ui.recording) play() }, 600) // кратка тишина в началото
@@ -94,9 +95,9 @@ function finish () {
   const { W, H } = getSize()
   const secs = (performance.now() - rt.recStart) / 1000
   ui.outInfo = `${ui.outExt.toUpperCase()} · ${fmtDur(secs)} · ${(outBlob.size / 1048576).toFixed(1)} MB · ${W}×${H}` +
-    (S.fmt === 'v' ? ' (Shorts)' : '') + (isDemo() ? ' · без звук (демо)' : '')
+    (S.fmt === 'v' ? ' (Shorts)' : '') + (isDemo() ? ' · ' + t('export.silent') : '')
   ui.status = hiddenDuring
-    ? 'Табът беше скрит по време на запис — картината може да е накъсана. Изнеси отново с видим таб.'
+    ? t('status.hiddenTab')
     : ''
 }
 
@@ -115,7 +116,7 @@ if (typeof window !== 'undefined' && typeof window.claude?.use === 'function') {
 export function saveBlobAs (url, name, blob) {
   if (dl && blob) {
     dl.save({ filename: name, data: blob }).catch(e => {
-      if (e?.code !== 'declined') ui.status = 'Свалянето не стана. Отвори приложението в браузър на компютър.'
+      if (e?.code !== 'declined') ui.status = t('status.dlFailed')
     })
     return
   }

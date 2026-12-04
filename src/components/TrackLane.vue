@@ -10,40 +10,44 @@
       </div>
     </div>
     <q-btn
-      flat dense round size="sm" :icon="S.mix[id].mute ? 'volume_off' : 'volume_up'"
-      :color="S.mix[id].mute ? 'negative' : 'grey-5'" :aria-label="(S.mix[id].mute ? 'Пусни звука на ' : 'Заглуши ') + title"
+      flat dense round size="sm" class="mute" :icon="S.mix[id].mute ? 'volume_off' : 'volume_up'"
+      :color="S.mix[id].mute ? 'negative' : 'grey-5'" :aria-label="S.mix[id].mute ? t('lane.unmute', { track: title }) : t('lane.mute', { track: title })"
       @click="S.mix[id].mute = !S.mix[id].mute"
     />
-    <q-btn flat dense round size="sm" icon="more_vert" color="grey-5" :aria-label="'Още за ' + title">
+    <q-btn flat dense round size="sm" icon="more_vert" color="grey-5" :aria-label="t('lane.more', { track: title })">
       <q-menu anchor="top right" self="bottom right" class="lane-menu">
         <q-list dense style="min-width: 240px">
-          <q-item clickable v-close-popup :disable="busy" @click="pick"><q-item-section avatar><q-icon name="upload_file" /></q-item-section><q-item-section>Зареди файл…</q-item-section></q-item>
-          <q-item v-if="voice" clickable v-close-popup :disable="busy" @click="useMic(id)"><q-item-section avatar><q-icon name="mic" /></q-item-section><q-item-section>Микрофон на живо</q-item-section></q-item>
+          <q-item clickable v-close-popup :disable="busy" @click="pick"><q-item-section avatar><q-icon name="upload_file" /></q-item-section><q-item-section>{{ t('lane.loadFile') }}</q-item-section></q-item>
+          <q-item v-if="voice" clickable v-close-popup :disable="busy" @click="useMic(id)"><q-item-section avatar><q-icon name="mic" /></q-item-section><q-item-section>{{ t('lane.liveMic') }}</q-item-section></q-item>
           <q-item v-if="voice" clickable v-close-popup :disable="!active || !!ui.calibrating" @click="calibrate(id)">
             <q-item-section avatar><q-icon name="auto_fix_high" /></q-item-section>
             <q-item-section>
-              <q-item-label>Калибрирай устните</q-item-label>
-              <q-item-label caption>{{ ui.ch[id].kind === 'mic' ? 'Говори 4 секунди' : 'По самия запис' }}</q-item-label>
+              <q-item-label>{{ t('lane.calibrate') }}</q-item-label>
+              <q-item-label caption>{{ ui.ch[id].kind === 'mic' ? t('lane.calMic') : t('lane.calFile') }}</q-item-label>
             </q-item-section>
           </q-item>
           <q-separator spaced />
+          <q-item tag="label" class="lt-md">
+            <q-item-section avatar><q-toggle :model-value="!S.mix[id].mute" dense color="primary" @update:model-value="v => (S.mix[id].mute = !v)" /></q-item-section>
+            <q-item-section>{{ title }}</q-item-section>
+          </q-item>
           <q-item>
             <q-item-section avatar><q-icon name="volume_up" /></q-item-section>
-            <q-item-section><q-slider v-model="S.mix[id].vol" :min="0" :max="1.5" :step="0.05" dense color="primary" :aria-label="'Сила ' + title" /></q-item-section>
+            <q-item-section><q-slider v-model="S.mix[id].vol" :min="0" :max="1.5" :step="0.05" dense color="primary" :aria-label="t('lane.volume', { track: title })" /></q-item-section>
           </q-item>
           <q-item v-if="id === 'music'" tag="label">
             <q-item-section avatar><q-toggle v-model="S.duck" dense color="primary" /></q-item-section>
-            <q-item-section>Приглушавай при говор</q-item-section>
+            <q-item-section>{{ t('lane.duck') }}</q-item-section>
           </q-item>
           <q-item v-if="ui.ch[id].kind === 'file'">
             <q-item-section avatar><q-icon name="schedule" /></q-item-section>
             <q-item-section>
-              <q-input v-model.number="S.mix[id].offset" type="number" :min="0" :step="0.5" dense filled dark suffix="сек" label="Започва след" :disable="busy" />
+              <q-input v-model.number="S.mix[id].offset" type="number" :min="0" :step="0.5" dense filled dark :suffix="t('common.sec')" :label="t('lane.startsAfter')" :disable="busy" />
             </q-item-section>
           </q-item>
           <q-separator v-if="active" spaced />
           <q-item v-if="active" clickable v-close-popup :disable="busy" @click="clearChannel(id)">
-            <q-item-section avatar><q-icon name="delete_outline" color="negative" /></q-item-section><q-item-section>Изчисти пътечката</q-item-section>
+            <q-item-section avatar><q-icon name="delete_outline" color="negative" /></q-item-section><q-item-section>{{ t('lane.clear') }}</q-item-section>
           </q-item>
         </q-list>
       </q-menu>
@@ -58,21 +62,21 @@
     @drop.prevent.stop="onDrop" @pointerdown.self="seekAt"
   >
     <button v-if="ui.ch[id].kind === 'none'" class="empty" type="button" :disable="busy" @click="pick">
-      Пусни файл тук или <u>избери</u>
+      {{ t('lane.dropHere') }} <u>{{ t('lane.choose') }}</u>
     </button>
     <div v-else-if="ui.ch[id].kind === 'mic'" class="mic">
-      <q-icon name="mic" size="16px" /> Микрофон на живо
-      <span v-if="ui.calibrating === id" class="q-ml-sm">· калибрирам, говори…</span>
+      <q-icon name="mic" size="16px" /> {{ t('lane.liveMic') }}
+      <span v-if="ui.calibrating === id" class="q-ml-sm">· {{ t('lane.calibrating') }}</span>
     </div>
     <div
       v-else ref="clip" class="clip" :class="{ drag: dragging, muted: S.mix[id].mute }"
       :style="{ left: pct(S.mix[id].offset), width: pct(ui.ch[id].dur || 1) }"
-      :title="'Влачи, за да преместиш · ' + ui.ch[id].name"
+      :title="t('lane.dragTip') + ' · ' + ui.ch[id].name"
       @pointerdown="clipDown"
     >
       <canvas ref="wave" class="wave" />
       <span class="clipname">{{ ui.ch[id].name }}</span>
-      <span v-if="dragging" class="offset">{{ S.mix[id].offset.toFixed(1) }} сек</span>
+      <span v-if="dragging" class="offset">{{ S.mix[id].offset.toFixed(1) }} {{ t('common.sec') }}</span>
     </div>
   </div>
 </template>
@@ -80,18 +84,20 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef, nextTick } from 'vue'
 import { S, ui } from '@/host/settings.js'
-import { loadFile, useMic, clearChannel, calibrate, getWave } from '@/host/mixer.js'
+import { loadFile, useMic, clearChannel, calibrate, getWave, chName } from '@/host/mixer.js'
 import { setMeter } from '@/host/renderer.js'
+import { useI18n } from 'vue-i18n'
 
 const props = defineProps({
   id: { type: String, required: true },
-  title: { type: String, required: true },
   sub: { type: String, default: '' },
   icon: { type: String, default: 'graphic_eq' },
   voice: { type: Boolean, default: false },
   view: { type: Number, required: true }
 })
 const emit = defineEmits(['seek'])
+const { t } = useI18n()
+const title = computed(() => chName(props.id))
 
 const fileInput = useTemplateRef('fileInput')
 const body = useTemplateRef('body')
@@ -102,7 +108,7 @@ const dragOver = ref(false)
 const dragging = ref(false)
 const active = computed(() => ui.ch[props.id].kind !== 'none')
 const busy = computed(() => ui.recording || ui.countdown > 0)
-const pct = t => (t / props.view * 100) + '%'
+const pct = x => (x / props.view * 100) + '%'
 
 onMounted(() => setMeter(props.id, meter.value))
 onBeforeUnmount(() => setMeter(props.id, null))
@@ -211,6 +217,12 @@ onBeforeUnmount(() => ro?.disconnect())
   &.over { background: rgba(255, 77, 46, .12); outline: 2px dashed var(--acc); outline-offset: -2px; }
 }
 // нисък екран (лаптоп, панел до чата) — по-тесни пътечки, повече място за сцената
+// телефон/таблет: само икона + меню, по-високи пътечки за пръст
+@media (max-width: 1023px) {
+  .head { padding-right: 2px; gap: 2px; :deep(.q-btn) { min-width: 40px; min-height: 40px; } }
+  .title, .mute { display: none; }
+  .meter { margin-top: 0; width: 18px; }
+}
 @media (max-height: 820px) {
   .head, .body { height: 34px; }
   .clip { top: 3px; bottom: 3px; }
@@ -276,5 +288,10 @@ onBeforeUnmount(() => ro?.disconnect())
   background: var(--acc);
   padding: 0 5px;
   border-radius: 3px;
+}
+@media (max-width: 1023px) {
+  .head, .body { height: 50px; }
+  .clip { top: 5px; bottom: 5px; }
+  .empty, .mic { inset: 5px 0; }
 }
 </style>

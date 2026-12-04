@@ -3,10 +3,10 @@
     <q-card class="dlg">
       <q-card-section class="row items-center no-wrap">
         <div class="col">
-          <div class="display text-h6">Видеото е готово</div>
+          <div class="display text-h6">{{ t('export.ready') }}</div>
           <div class="muted small">{{ ui.outInfo }}</div>
         </div>
-        <q-btn flat round dense icon="close" aria-label="Затвори" @click="closeOutput" />
+        <q-btn flat round dense icon="close" :aria-label="t('common.close')" @click="closeOutput" />
       </q-card-section>
       <q-card-section class="q-pt-none">
         <video :src="ui.outUrl" controls playsinline class="vid" />
@@ -16,10 +16,10 @@
         </q-banner>
       </q-card-section>
       <q-card-actions class="q-px-md q-pb-md">
-        <span class="muted small gt-xs">Качи го в YouTube Studio → „Създай“ → „Качи видеоклипове“.</span>
+        <span class="muted small gt-xs">{{ t('export.ytHint') }}</span>
         <q-space />
-        <q-btn flat no-caps icon="image" label="Миниатюра" color="secondary" @click="ui.dlg.thumb = true" />
-        <q-btn unelevated no-caps color="primary" text-color="dark" icon="download" :label="`Свали ${ui.outExt.toUpperCase()}`" @click="saveVideo" />
+        <q-btn flat no-caps icon="image" :label="t('layout.thumbnail')" color="secondary" @click="ui.dlg.thumb = true" />
+        <q-btn unelevated no-caps color="primary" text-color="dark" icon="download" :label="t('export.download', { ext: ui.outExt.toUpperCase() })" @click="saveVideo" />
       </q-card-actions>
     </q-card>
   </q-dialog>
@@ -28,6 +28,9 @@
 <script setup>
 import { ui } from '@/host/settings.js'
 import { saveVideo, closeOutput } from '@/host/recorder.js'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 </script>
 
 <style scoped lang="scss">

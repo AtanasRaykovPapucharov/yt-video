@@ -15,6 +15,37 @@ let nextId = 1
 const keyOf = e => e.type + (e.who ? ':' + e.who : '')
 const bump = () => { ui.perfVer++ }
 
+/* ---------- отмяна / повтори (Ctrl+Z / Ctrl+Shift+Z) ---------- */
+
+const past = []    // предишни състояния на пътечката
+const future = []  // отменени, за „повтори“
+const clone = list => list.map(e => ({ ...e }))
+/** Запомня състоянието преди промяна. */
+function remember () {
+  past.push(clone(events))
+  if (past.length > 60) past.shift()
+  future.length = 0
+  ui.canUndo = true
+  ui.canRedo = false
+}
+function refreshFlags () { ui.canUndo = past.length > 0; ui.canRedo = future.length > 0 }
+export function undo () {
+  if (!past.length || take) return false
+  future.push(clone(events))
+  events = past.pop()
+  refreshFlags(); bump()
+  return true
+}
+export function redo () {
+  if (!future.length || take) return false
+  past.push(clone(events))
+  events = future.pop()
+  refreshFlags(); bump()
+  return true
+}
+/** Нов епизод — нова история. */
+function resetHistory () { past.length = 0; future.length = 0; refreshFlags() }
+
 export const getEvents = () => events
 export const getTakeEvents = () => take?.list || []
 export const hasEvents = () => events.length > 0
@@ -24,14 +55,23 @@ export function setEvents (list) {
     .filter(e => e && typeof e.t === 'number' && ['exp', 'gaze', 'hb', 'lower'].includes(e.type))
     .map(e => ({ ...e, id: nextId++ }))
     .sort((a, b) => a.t - b.t)
+  resetHistory()
   bump()
 }
 
 export const exportEvents = () => events.map(({ t, type, who, v }) => (who ? { t, type, who, v } : { t, type, v }))
 
-export function clearEvents () { events = []; bump() }
+/** reset — при нов епизод (без отмяна); иначе „Изтрий всички“ може да се отмени. */
+export function clearEvents (reset = false) {
+  if (reset) resetHistory(); else if (events.length) remember()
+  events = []
+  bump()
+}
 
-export function removeEvent (id) { events = events.filter(e => e.id !== id); bump() }
+export function removeEvent (id) { remember(); events = events.filter(e => e.id !== id); bump() }
+
+/** Начало на влачене на маркер — запомня се веднъж, не при всяко помръдване. */
+export function beginMove () { remember() }
 
 export function moveEvent (id, t) {
   const e = events.find(x => x.id === id)
@@ -111,6 +151,7 @@ function commitTake (end) {
   const t = take
   take = null
   if (t.list.length) {
+    remember()
     events = events
       .filter(e => !(t.touched.has(keyOf(e)) && e.t >= t.start && e.t <= end))
       .concat(t.list.map(e => ({ ...e, id: nextId++ })))

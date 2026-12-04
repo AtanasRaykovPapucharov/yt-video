@@ -2,7 +2,7 @@
   <div ref="box" class="stage-box" @dragover.prevent @drop.prevent>
     <div ref="frame" class="frame" :class="{ rec: ui.recording }">
       <canvas
-        ref="canvas" class="cv" width="1920" height="1080" lang="bg" aria-label="Сцена с куклите"
+        ref="canvas" class="cv" width="1920" height="1080" lang="bg" :aria-label="t('stage.label')"
         @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
       />
       <canvas ref="overlay" class="ov" width="960" height="540" aria-hidden="true" />
@@ -11,12 +11,12 @@
       <div v-if="ui.countdown" class="countdown display" aria-live="assertive">{{ ui.countdown }}</div>
 
       <!-- надпис „ЗАПИС“ (само в прегледа) -->
-      <div v-if="ui.recording" class="recbadge">● ЗАПИС {{ ui.recTime }}</div>
+      <div v-if="ui.recording" class="recbadge">● {{ t('stage.rec') }} {{ ui.recTime }}</div>
 
       <!-- празно: подсказка -->
       <button v-if="demo && !small && !ui.dragging && !ui.recording && !ui.countdown" class="hint" type="button" @click="emit('pick', 'narr')">
         <q-icon name="upload_file" size="18px" />
-        Демо без звук. Пусни звуков файл тук или в пътечките отдолу.
+        {{ t('stage.demoHint') }}
       </button>
 
       <!-- влачене на файл: избери пътечка -->
@@ -27,8 +27,8 @@
           @drop.prevent.stop="drop(z.id, $event)"
         >
           <q-icon :name="z.icon" size="40px" />
-          <div class="display">{{ z.title }}</div>
-          <div class="small">{{ z.text }}</div>
+          <div class="display">{{ t('track.' + z.id) }}</div>
+          <div class="small">{{ t('stage.zone.' + z.id) }}</div>
         </div>
       </div>
     </div>
@@ -40,6 +40,9 @@ import { ref, computed, onMounted, onBeforeUnmount, useTemplateRef, watch } from
 import { S, ui, isDemo } from '@/host/settings.js'
 import { startRenderer, pointer, getSize } from '@/host/renderer.js'
 import { loadFile } from '@/host/mixer.js'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const emit = defineEmits(['pick'])
 const box = useTemplateRef('box')
@@ -51,9 +54,9 @@ const small = ref(false) // малка сцена — подсказката б�
 const demo = computed(() => isDemo())
 
 const zones = [
-  { id: 'music', icon: 'music_note', title: 'Музика', text: 'песен на групата' },
-  { id: 'narr', icon: 'record_voice_over', title: 'Разказ', text: 'твоят глас' },
-  { id: 'intv', icon: 'forum', title: 'Интервю', text: 'гласът на госта' }
+  { id: 'music', icon: 'music_note' },
+  { id: 'narr', icon: 'record_voice_over' },
+  { id: 'intv', icon: 'forum' }
 ]
 
 function drop (id, e) {

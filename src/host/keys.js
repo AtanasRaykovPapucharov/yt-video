@@ -10,9 +10,16 @@ const MAP = {
 }
 
 function onKey (e) {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
   const t = e.target
   if (t.closest?.('input,textarea,select,[contenteditable],.q-dialog')) return
+  // Ctrl/Cmd+Z — отмени, Ctrl/Cmd+Shift+Z или Ctrl+Y — повтори (пътечката „Кукловод“)
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) {
+    e.preventDefault()
+    act(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo')
+    return
+  }
+  if (e.code === 'Escape' && ui.settings) { ui.settings = false; return }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
   if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { ui.dlg.help = true; return }
   if (e.code === 'Space') {
     if (t.closest?.('button,[role=button],[role=slider]')) return
