@@ -50,11 +50,19 @@ export default {
     'gaze:cycle': 'Gaze: next',
     hb: 'Headbang',
     lower: 'Lower third',
+    pip: 'Host in the corner on/off',
     take: 'Take on/off',
     play: 'Play / pause',
     home: 'To start',
     undo: 'Undo',
-    redo: 'Redo'
+    redo: 'Redo',
+    split: 'Split at playhead',
+    del: 'Delete selected clip',
+    rdel: 'Ripple delete',
+    nudge: 'Nudge selected clip (Shift — by 1 s)',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    zoomFit: 'Whole episode'
   },
 
   stage: {
@@ -73,14 +81,18 @@ export default {
     take: 'Take',
     takeTip: 'While on and the timeline plays, expressions, gaze, headbang and lower third are recorded to the Puppeteer track. What you touch replaces the old only in the part that played.',
     takeRec: 'Recording your moves…',
-    takeArmed: 'Play the timeline and perform'
+    takeArmed: 'Play the timeline and perform',
+    wheel: 'wheel',
+    position: 'Timeline position'
   },
 
   lane: {
     mute: 'Mute {track}',
     unmute: 'Unmute {track}',
     more: 'More for {track}',
-    loadFile: 'Load file…',
+    addFiles: 'Add files…',
+    addFilesCap: 'One after another, after the last clip',
+    pack: 'Line the clips up back to back',
     liveMic: 'Live microphone',
     calibrate: 'Calibrate lips',
     calMic: 'Speak for 4 seconds',
@@ -88,11 +100,26 @@ export default {
     calibrating: 'calibrating, speak…',
     volume: '{track} volume',
     duck: 'Duck under speech',
-    startsAfter: 'Starts after',
     clear: 'Clear track',
-    dropHere: 'Drop a file here or',
-    choose: 'choose',
-    dragTip: 'Drag to move'
+    dropHere: 'Drop files here or',
+    choose: 'choose'
+  },
+
+  clip: {
+    aria: 'Clip {name}, from {start}, {len} long',
+    trimTip: 'Drag to trim',
+    fadeTip: 'Drag for a fade in or out',
+    split: 'Split here',
+    join: 'Join with next',
+    closeGap: 'Remove the gap before',
+    closeGapCap: '{s} s — this and later clips move left',
+    fadeIn: 'Fade in',
+    fadeInOff: 'No fade in',
+    fadeOut: 'Fade out',
+    fadeOutOff: 'No fade out',
+    moveTo: 'Move to “{track}”',
+    ripple: 'Ripple delete',
+    rippleCap: 'Later clips close the gap'
   },
 
   perf: {
@@ -113,7 +140,9 @@ export default {
     hbOn: 'Headbang: start',
     hbOff: 'Headbang: stop',
     lowerOn: 'Lower third: show',
-    lowerOff: 'Lower third: hide'
+    lowerOff: 'Lower third: hide',
+    pipOn: 'Host: in the corner',
+    pipOff: 'Host: full frame'
   },
 
   pp: {
@@ -134,7 +163,12 @@ export default {
     connect: 'Connect',
     gamepad: 'Gamepad',
     gamepadHint: 'Gamepad: press a button so I can see it',
-    buttons: 'Buttons'
+    buttons: 'Buttons',
+    pip: 'Host in the corner',
+    pipCorner: 'Corner',
+    corner: { tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' },
+    pipSize: 'Size',
+    pipStart: 'In the corner from the start of the episode'
   },
 
   settings: {
@@ -149,6 +183,10 @@ export default {
     recFrame: 'Camcorder REC frame',
     greenNote: 'Green screen is for compositing over the band’s footage (CapCut, DaVinci, Premiere). Grain and scanlines are off so it keys cleanly.',
     captions: 'Captions',
+    showNote: 'The checkbox next to a field shows or hides it on screen. The text is kept.',
+    showField: 'Show “{field}”',
+    shown: 'Shown on screen',
+    hidden: 'Hidden',
     channel: 'Channel name',
     wall: 'Neon on the wall (Basement)',
     lowerSolo: 'Lower third — solo',
@@ -172,6 +210,27 @@ export default {
     previewNote: 'These marks are preview only — they are not in the video.',
     language: 'Language',
     languageNote: 'Changes the interface only. Captions in the video stay as you wrote them.'
+  },
+
+  photos: {
+    posters: 'Photos on the posters behind',
+    add: 'Put a photo on poster {n}',
+    change: 'Change the photo on poster {n}',
+    remove: 'Remove the photo from poster {n}',
+    many: 'Several at once…',
+    clear: 'Remove all',
+    xerox: 'Photocopy look (black and white)',
+    onlyBasement: 'Posters show on the “Basement” background.',
+    toBasement: 'Switch background',
+    pip: 'Photo behind the host while in the corner',
+    pipAdd: 'Add a full-screen photo',
+    pipChange: 'Change the full-screen photo',
+    pipRemove: 'Remove the full-screen photo',
+    pipNote: 'E.g. the band live. Shows while the host is in the corner (P).',
+    notImage: '“{name}” is not a photo',
+    cantRead: 'Can’t open “{name}”',
+    full: 'All posters are taken — remove a photo or click one to replace it.',
+    dropped: 'The photo is on a poster behind | {n} photos are on the posters behind'
   },
 
   look: {
@@ -280,7 +339,7 @@ export default {
     keys: 'Shortcuts',
     pad: 'Gamepad and MIDI',
     s1: { title: 'Audio.', text: 'Drop files on the stage or the tracks below: music, your voice (narration), the guest’s voice (interview). Lips set themselves.' },
-    s2: { title: 'Arrange.', text: 'Drag audio along its track to start later — e.g. music for the intro, then your voice.' },
+    s2: { title: 'Edit.', text: 'A track can hold many clips. Drag them (also to another track), trim their edges, S splits at the playhead, Delete removes. Edges snap to each other. The top corners give a fade in/out, and overlapping clips crossfade. Ctrl + wheel zooms.' },
     s3: { title: 'Rehearse.', text: 'Play with Space. Change expressions (1–4), gaze (G), headbang (H), lower third (L). Drag on the stage to aim the gaze.' },
     s4: { title: 'Take.', text: 'Press R and play — your moves are recorded as markers on the Puppeteer track. Messed up? Redo just that part, or Ctrl+Z. Markers can be dragged and deleted.' },
     s5: { title: 'Export.', text: 'Export video counts 3-2-1 and records the whole episode with your markers. Keep the tab visible. Then make a thumbnail.' },

@@ -1,17 +1,31 @@
 // Фонове: статичната част се рисува веднъж в кеш, живата (неон, лъчи) — на всеки кадър.
 import { TAU, rgba, rnd, reseed, fitFont, roundRect as rr } from './util.js'
 
-function poster (g, k, x, y, w, h, rot) {
+/** Плакат на стената: нарисуван или с истинска снимка (photo). */
+function poster (g, k, x, y, w, h, rot, photo) {
   const papers = ['#e9e3d6', '#d9d2c0', '#f0d64a', '#ee8fa6', '#cfd8d4']
+  // случайните числа се теглят винаги в същия ред — снимка на един плакат не размества другите
+  const paper = papers[Math.floor(rnd() * papers.length)]
+  const round = rnd() < 0.5
+  const lines = [0, 1, 2, 3].map(() => 0.5 + rnd() * 0.5)
+  if (photo && photo.width > photo.height * 1.15) [w, h] = [h * 1.05, w * 1.05] // хоризонтална снимка → хоризонтален плакат
   g.save(); g.translate(x, y); g.rotate(rot)
   g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(-w / 2 + 6 * k, -h / 2 + 8 * k, w, h)
-  g.fillStyle = papers[Math.floor(rnd() * papers.length)]; g.fillRect(-w / 2, -h / 2, w, h)
-  g.fillStyle = '#151313'; g.fillRect(-w / 2 + 12 * k, -h / 2 + 14 * k, w - 24 * k, h * 0.16)
-  g.beginPath()
-  if (rnd() < 0.5) g.arc(0, -h * 0.02, w * 0.28, 0, TAU)
-  else { g.moveTo(-w * 0.3, h * 0.18); g.lineTo(0, -h * 0.22); g.lineTo(w * 0.3, h * 0.18); g.closePath() }
-  g.fill()
-  for (let i = 0; i < 4; i++) g.fillRect(-w / 2 + 12 * k, h * 0.24 + i * 12 * k, (w - 24 * k) * (0.5 + rnd() * 0.5), 6 * k)
+  g.fillStyle = photo ? '#f1ece2' : paper; g.fillRect(-w / 2, -h / 2, w, h)
+  if (photo) {
+    // снимката запълва плаката с бяла рамка (изрязва се, без да се разтегля)
+    const m = 9 * k, iw = w - 2 * m, ih = h - 2 * m
+    const s = Math.max(iw / photo.width, ih / photo.height), sw = iw / s, sh = ih / s
+    g.drawImage(photo, (photo.width - sw) / 2, (photo.height - sh) / 2, sw, sh, -w / 2 + m, -h / 2 + m, iw, ih)
+    g.fillStyle = 'rgba(60,35,15,.14)'; g.fillRect(-w / 2 + m, -h / 2 + m, iw, ih) // стара хартия под лампата
+  } else {
+    g.fillStyle = '#151313'; g.fillRect(-w / 2 + 12 * k, -h / 2 + 14 * k, w - 24 * k, h * 0.16)
+    g.beginPath()
+    if (round) g.arc(0, -h * 0.02, w * 0.28, 0, TAU)
+    else { g.moveTo(-w * 0.3, h * 0.18); g.lineTo(0, -h * 0.22); g.lineTo(w * 0.3, h * 0.18); g.closePath() }
+    g.fill()
+    for (let i = 0; i < 4; i++) g.fillRect(-w / 2 + 12 * k, h * 0.24 + i * 12 * k, (w - 24 * k) * lines[i], 6 * k)
+  }
   g.fillStyle = 'rgba(235,230,210,.55)' // тиксо
   g.save(); g.translate(0, -h / 2); g.rotate(-0.1); g.fillRect(-22 * k, -8 * k, 44 * k, 16 * k); g.restore()
   g.restore()
@@ -36,8 +50,11 @@ function cabinet (g, k, x, y, w, h, isHead) {
   }
 }
 
-/** Статичният фон като отделен canvas. */
-export function buildBackground (S, W, H, k) {
+/**
+ * Статичният фон като отделен canvas.
+ * photoAt(i) — истинската снимка за плакат i (или null — нарисуван плакат).
+ */
+export function buildBackground (S, W, H, k, photoAt = () => null) {
   const c = document.createElement('canvas')
   c.width = W; c.height = H
   const g = c.getContext('2d')
@@ -56,7 +73,7 @@ export function buildBackground (S, W, H, k) {
     const spots = S.fmt === 'v'
       ? [[0.14, 0.4], [0.86, 0.43], [0.12, 0.64], [0.88, 0.68]]
       : [[0.09, 0.36], [0.23, 0.64], [0.77, 0.66], [0.92, 0.4], [0.07, 0.8]]
-    for (const [px, py] of spots) poster(g, k, px * W, py * H, (150 + rnd() * 60) * k, (210 + rnd() * 60) * k, (rnd() - 0.5) * 0.25)
+    spots.forEach(([px, py], i) => poster(g, k, px * W, py * H, (150 + rnd() * 60) * k, (210 + rnd() * 60) * k, (rnd() - 0.5) * 0.25, photoAt(i)))
     // тръба
     g.fillStyle = '#2b2b2e'; g.fillRect(0, 60 * k, W, 22 * k)
     g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 63 * k, W, 4 * k)
@@ -92,7 +109,7 @@ export function buildBackground (S, W, H, k) {
 export function drawLiveBackground (ctx, S, fx, t, W, H, k) {
   if (S.bg === 'basement') {
     glow(ctx, fx.cx, fx.cy, 470 * k, fx.acc, 0.1 + fx.level * 0.08 + fx.beat * 0.12)
-    if (S.wall.trim()) neon(ctx, S, fx, t, W, H, k)
+    if (S.show.wall && S.wall.trim()) neon(ctx, S, fx, t, W, H, k)
   } else if (S.bg === 'stage') {
     beams(ctx, fx, t, W, H, k)
   } else if (S.bg === 'dark') {
@@ -107,9 +124,9 @@ function glow (ctx, x, y, r, col, a) {
 }
 
 function neon (ctx, S, fx, t, W, H, k) {
-  const v = S.fmt === 'v'
-  const x = v || fx.duo ? W / 2 : W * 0.82
-  const y = v ? H * 0.17 : fx.duo ? H * 0.15 : H * 0.22
+  const v = S.fmt === 'v', mid = v || fx.duo || fx.pip // водещият в ъгъла → неонът е в средата
+  const x = mid ? W / 2 : W * 0.82
+  const y = v ? H * 0.17 : fx.duo || fx.pip ? H * 0.15 : H * 0.22
   const flick = (Math.sin(t * 13.1) + Math.sin(t * 7.3 + 1)) > 1.85 ? 0.3 : 1 // примигване
   ctx.save(); ctx.translate(x, y); ctx.rotate(-0.05)
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'

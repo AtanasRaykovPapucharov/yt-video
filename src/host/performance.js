@@ -6,8 +6,9 @@
 // и само в изсвирения отрязък. Всичко друго остава.
 import { S, ui } from './settings.js'
 import { isPlaying, position, onPlayState } from './mixer.js'
+import { checkpoint, undo, redo, resetHistory, historyPart, historyLock } from './history.js'
 
-let events = []    // { id, t, type: 'exp'|'gaze'|'hb'|'lower', who?: 'host'|'guest', v }
+let events = []    // { id, t, type: 'exp'|'gaze'|'hb'|'lower'|'pip', who?: 'host'|'guest', v }
 let take = null    // { start, touched: Set<string>, list: [] }
 let lastPos = 0
 let nextId = 1
@@ -15,36 +16,13 @@ let nextId = 1
 const keyOf = e => e.type + (e.who ? ':' + e.who : '')
 const bump = () => { ui.perfVer++ }
 
-/* ---------- отмяна / повтори (Ctrl+Z / Ctrl+Shift+Z) ---------- */
+/* ---------- отмяна / повтори (Ctrl+Z / Ctrl+Shift+Z) — общата история (history.js) ---------- */
 
-const past = []    // предишни състояния на пътечката
-const future = []  // отменени, за „повтори“
 const clone = list => list.map(e => ({ ...e }))
-/** Запомня състоянието преди промяна. */
-function remember () {
-  past.push(clone(events))
-  if (past.length > 60) past.shift()
-  future.length = 0
-  ui.canUndo = true
-  ui.canRedo = false
-}
-function refreshFlags () { ui.canUndo = past.length > 0; ui.canRedo = future.length > 0 }
-export function undo () {
-  if (!past.length || take) return false
-  future.push(clone(events))
-  events = past.pop()
-  refreshFlags(); bump()
-  return true
-}
-export function redo () {
-  if (!future.length || take) return false
-  past.push(clone(events))
-  events = future.pop()
-  refreshFlags(); bump()
-  return true
-}
-/** Нов епизод — нова история. */
-function resetHistory () { past.length = 0; future.length = 0; refreshFlags() }
+historyPart(() => clone(events), v => { events = v; bump() })
+historyLock(() => !!take)
+const remember = checkpoint
+export { undo, redo }
 
 export const getEvents = () => events
 export const getTakeEvents = () => take?.list || []
@@ -52,7 +30,7 @@ export const hasEvents = () => events.length > 0
 
 export function setEvents (list) {
   events = (Array.isArray(list) ? list : [])
-    .filter(e => e && typeof e.t === 'number' && ['exp', 'gaze', 'hb', 'lower'].includes(e.type))
+    .filter(e => e && typeof e.t === 'number' && ['exp', 'gaze', 'hb', 'lower', 'pip'].includes(e.type))
     .map(e => ({ ...e, id: nextId++ }))
     .sort((a, b) => a.t - b.t)
   resetHistory()
@@ -89,7 +67,7 @@ function applyOne (st, e) {
 }
 
 function baseState () {
-  return { exp: { host: 'calm', guest: 'calm' }, gaze: 'auto', hb: false, lower: S.lower }
+  return { exp: { host: 'calm', guest: 'calm' }, gaze: 'auto', hb: false, lower: S.lower, pip: S.pip }
 }
 
 /** Състоянието на куклите в момент t според пътечката. */
@@ -114,6 +92,7 @@ function writeUi (st) {
   ui.gaze = st.gaze
   ui.hb = st.hb
   ui.lower = st.lower
+  ui.pip = st.pip
 }
 
 /** Скок до позиция: куклите заемат състоянието от пътечката. */

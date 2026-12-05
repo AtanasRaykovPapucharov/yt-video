@@ -3,7 +3,7 @@
 // Без тях приложението работи изцяло в браузъра, както досега.
 //
 //   таблица public.episodes      — настройки, пътечка „Кукловод“, описание на файловете
-//   хранилище audio/<user>/<епизод>/<пътечка> — звуковите файлове
+//   хранилище audio/<user>/<епизод>/<файл> — звуковите файлове (клиповете са в settings.tracks)
 //   Достъпът е само до собствените редове и папка (RLS) — supabase/migrations/0001_init.sql
 import { createClient } from '@supabase/supabase-js'
 import { ui } from './settings.js'
@@ -36,7 +36,7 @@ export function initCloud () {
 }
 
 const userId = () => ui.cloud.user?.id || null
-const pathOf = (epId, ch) => `${userId()}/${epId}/${ch}`
+const pathOf = (epId, file) => `${userId()}/${epId}/${file}`
 
 function fail (e) {
   ui.cloud.error = e?.message || String(e)
@@ -84,7 +84,7 @@ export const remoteUpdated = id => remote[id]?.updated || 0
 
 /**
  * Качва епизода: първо звука, който липсва или е сменен, после реда.
- * ep = { id, name, updated, dur, settings, perf }, files = { ch: { blob, name } }
+ * ep = { id, name, updated, dur, settings, perf }, files = { файл: { blob, name } }
  */
 export async function pushEpisode (ep, files) {
   if (!sb || !userId()) return
@@ -95,16 +95,16 @@ export async function pushEpisode (ep, files) {
       remote[ep.id] = { updated: data ? Date.parse(data.updated_at) : 0, files: data?.files || {} }
     }
     const was = remote[ep.id].files, meta = {}
-    for (const ch in files) {
-      const { blob, name } = files[ch]
-      const m = { name, size: blob.size, type: blob.type || 'application/octet-stream', path: pathOf(ep.id, ch) }
-      if (!(was[ch] && was[ch].name === m.name && was[ch].size === m.size)) {
+    for (const k in files) {
+      const { blob, name } = files[k]
+      const m = { name, size: blob.size, type: blob.type || 'application/octet-stream', path: pathOf(ep.id, k) }
+      if (!(was[k] && was[k].name === m.name && was[k].size === m.size)) {
         const { error } = await sb.storage.from(BUCKET).upload(m.path, blob, { upsert: true, contentType: m.type })
         if (error) fail(error)
       }
-      meta[ch] = m
+      meta[k] = m
     }
-    const gone = Object.keys(was).filter(ch => !meta[ch]).map(ch => was[ch].path).filter(Boolean)
+    const gone = Object.keys(was).filter(k => !meta[k]).map(k => was[k].path).filter(Boolean)
     if (gone.length) await sb.storage.from(BUCKET).remove(gone)
 
     const row = {
@@ -126,16 +126,16 @@ export async function pushEpisode (ep, files) {
   }
 }
 
-/** Сваля епизод: { ep, blobs: { ch: { blob, name } } } */
+/** Сваля епизод: { ep, blobs: { k: { blob, name } } } */
 export async function pullEpisode (id) {
   const { data, error } = await sb.from('episodes').select('*').eq('id', id).single()
   if (error) fail(error)
   const blobs = {}
-  for (const ch in data.files || {}) {
-    const m = data.files[ch]
+  for (const k in data.files || {}) {
+    const m = data.files[k]
     const { data: blob, error: e2 } = await sb.storage.from(BUCKET).download(m.path)
     if (e2) fail(e2)
-    blobs[ch] = { blob: m.type ? new Blob([blob], { type: m.type }) : blob, name: m.name }
+    blobs[k] = { blob: m.type ? new Blob([blob], { type: m.type }) : blob, name: m.name }
   }
   const updated = Date.parse(data.updated_at)
   remote[id] = { updated, files: data.files || {} }

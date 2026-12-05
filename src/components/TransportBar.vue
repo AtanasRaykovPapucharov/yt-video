@@ -1,7 +1,7 @@
 <template>
   <!-- пусни / позиция / дубъл / отмяна — над пътечките (компютър) или над разделите (телефон) -->
   <div class="bar" :class="{ big }" role="toolbar" :aria-label="t('tl.transport')">
-    <q-btn round flat dense color="grey-4" icon="skip_previous" :size="big ? 'md' : undefined" :aria-label="t('tl.home')" :disable="!ui.dur || busy" @click="act('home')">
+    <q-btn round flat dense color="grey-4" icon="skip_previous" class="home" :size="big ? 'md' : undefined" :aria-label="t('tl.home')" :disable="!ui.dur || busy" @click="act('home')">
       <q-tooltip>{{ t('tl.home') }} · Home</q-tooltip>
     </q-btn>
     <q-btn
@@ -25,6 +25,13 @@
     <q-btn flat round dense icon="redo" color="grey-4" :disable="!ui.canRedo || busy || ui.take" :aria-label="t('act.redo')" @click="act('redo')">
       <q-tooltip>{{ t('act.redo') }} · Ctrl+Shift+Z</q-tooltip>
     </q-btn>
+    <span class="sep" aria-hidden="true" />
+    <q-btn flat round dense icon="content_cut" color="grey-4" class="edit" :disable="busy || ui.take || !splittable" :aria-label="t('act.split')" @click="act('split')">
+      <q-tooltip>{{ t('act.split') }} · S</q-tooltip>
+    </q-btn>
+    <q-btn flat round dense icon="delete_outline" color="grey-4" class="edit" :disable="busy || ui.take || !ui.sel" :aria-label="t('act.del')" @click="act('del')">
+      <q-tooltip>{{ t('act.del') }} · Delete</q-tooltip>
+    </q-btn>
     <span v-if="ui.take" class="note">{{ ui.playing ? t('tl.takeRec') : t('tl.takeArmed') }}</span>
     <span v-else-if="ui.status" class="note">{{ ui.status }}</span>
   </div>
@@ -34,7 +41,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ui } from '@/host/settings.js'
-import { act } from '@/host/actions.js'
+import { act, canSplit } from '@/host/actions.js'
 import { fmtDur } from '@/host/util.js'
 
 /** big — по-едри бутони за докосване (телефон/таблет) */
@@ -42,6 +49,7 @@ defineProps({ big: { type: Boolean, default: false } })
 
 const { t } = useI18n()
 const busy = computed(() => ui.recording || ui.countdown > 0)
+const splittable = computed(() => canSplit(ui.pos))
 const fmtPos = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 </script>
 
@@ -70,6 +78,7 @@ const fmtPos = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0'
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #6a625a; margin-right: 8px; }
   &.on { background: #3a1410; border-color: #e2231a; .dot { background: #ff3b30; box-shadow: 0 0 8px #ff3b30; } }
 }
+.sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
 .note { font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
 
 // телефон: едри цели, всичко на един ред, бележката — на втори
@@ -81,6 +90,7 @@ const fmtPos = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0'
   .time { min-width: 0; font-size: 15px; margin: 0 auto 0 4px; }
   .take { min-height: 44px; padding: 0 14px; }
   .note { flex-basis: 100%; order: 10; white-space: normal; }
+  .sep { display: none; }
   :deep(.q-btn--round.q-btn--dense) { min-width: 44px; min-height: 44px; }
 }
 @media (max-height: 820px) {
@@ -88,6 +98,7 @@ const fmtPos = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0'
 }
 // тясно (телефон, или легнал телефон с две колони): без общата дължина
 @media (max-width: 440px), (max-height: 599px) and (orientation: landscape) {
-  .big .tot { display: none; }
+  .big .tot, .big .home, .big .sep { display: none; }
+  .big .take { padding: 0 10px; }
 }
 </style>

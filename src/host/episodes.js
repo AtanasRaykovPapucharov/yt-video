@@ -3,7 +3,9 @@
 import { watch } from 'vue'
 import { Notify } from 'quasar'
 import { S, P, ui, DEFAULTS, applySettings } from './settings.js'
-import { CHANNELS, getFiles, loadFile, clearAll, stop } from './mixer.js'
+import { CHANNELS, getFiles, registerFile, clearAll, stop, syncUi } from './mixer.js'
+import { usedFiles, newClipId } from './clips.js'
+import { getImages, registerImage, usedImages, clearImages, isImage } from './photos.js'
 import { exportEvents, setEvents, clearEvents } from './performance.js'
 import { resetLive } from './actions.js'
 import { t } from '@/i18n/index.js'
@@ -11,6 +13,12 @@ import * as cloud from './cloud.js'
 
 const DB = 'ug-puppeteer'
 const LAST = 'ug-last-episode'
+// резервно копие на незапазените промени (синхронно — оцелява при затваряне на таба точно след промяна)
+const PENDING = 'ug-pending'
+const readPending = () => { try { return JSON.parse(localStorage.getItem(PENDING) || 'null') } catch { return null } }
+function writePending () {
+  try { localStorage.setItem(PENDING, JSON.stringify({ id: ui.episode.id, at: Date.now(), name: ui.episode.name, settings: S, perf: exportEvents() })) } catch { /* пълно */ }
+}
 let dbp = null
 
 function db () {
@@ -19,7 +27,7 @@ function db () {
       const r = indexedDB.open(DB, 1)
       r.onupgradeneeded = () => {
         r.result.createObjectStore('episodes', { keyPath: 'id' })
-        r.result.createObjectStore('files') // ключ: `${епизод}:${пътечка}`
+        r.result.createObjectStore('files') // ключ: `${епизод}:${файл}` (стари епизоди: `${епизод}:${пътечка}`)
       }
       r.onsuccess = () => resolve(r.result)
       r.onerror = () => reject(r.error)
@@ -39,9 +47,10 @@ function tx (store, mode, fn) {
 }
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7)
-const savedBlobs = {} // пътечка → Blob, който вече е записан (за да не пишем големи файлове всеки път)
+const savedBlobs = {} // файл → Blob, който вече е записан (за да не пишем големи файлове всеки път)
 let suspend = false
 let timer = 0
+let changes = 0 // расте при всяка промяна; запазване, започнало преди промяна, не я обявява за запазена
 
 async function listLocal () {
   try { return (await tx('episodes', 'readonly', s => s.getAll())) || [] } catch { return [] }
@@ -66,6 +75,24 @@ export async function listEpisodes () {
   return [...map.values()].sort((a, b) => b.updated - a.updated)
 }
 
+/** Звукът на записан епизод: { файл: { blob, name } } */
+async function blobsOf (ep) {
+  const out = {}
+  for (const k in ep.files || {}) {
+    const blob = await tx('files', 'readonly', s => s.get(`${ep.id}:${k}`))
+    if (blob) out[k] = { blob, name: ep.files[k] }
+  }
+  return out
+}
+
+/** Звукът, който ползват клиповете, и снимките на сцената. */
+function currentFiles () {
+  const f = getFiles(), im = getImages(), out = {}
+  for (const k of usedFiles()) if (f[k]) out[k] = f[k]
+  for (const k of usedImages()) if (im[k]) out[k] = im[k]
+  return out
+}
+
 /* ---------- облак: качване на заден план ---------- */
 
 let pushTimer = 0
@@ -74,9 +101,7 @@ function schedulePush (record) {
   if (!ui.cloud.user) return
   clearTimeout(pushTimer)
   pushTimer = setTimeout(() => {
-    const files = {}
-    const f = getFiles()
-    for (const ch of CHANNELS) if (f[ch]) files[ch] = f[ch]
+    const files = currentFiles()
     // по едно качване наведнъж, по ред
     pushing = pushing.then(() => cloud.pushEpisode(record, files)).catch(() => {})
   }, 2500)
@@ -85,10 +110,10 @@ function schedulePush (record) {
 /** Сваля епизод от облака в браузъра (настройки + звук). */
 async function importRemote (id) {
   const { ep, blobs } = await cloud.pullEpisode(id)
-  for (const ch in blobs) await tx('files', 'readwrite', s => s.put(blobs[ch].blob, `${id}:${ch}`))
+  for (const k in blobs) await tx('files', 'readwrite', s => s.put(blobs[k].blob, `${id}:${k}`))
   await tx('episodes', 'readwrite', s => s.put({
     id, name: ep.name, updated: ep.updated, dur: ep.dur, settings: ep.settings, perf: ep.perf,
-    files: Object.fromEntries(Object.entries(blobs).map(([ch, b]) => [ch, b.name]))
+    files: Object.fromEntries(Object.entries(blobs).map(([k, b]) => [k, b.name]))
   }))
 }
 
@@ -101,34 +126,31 @@ export async function syncAll () {
     for (const ep of await listLocal()) {
       const r = byId.get(ep.id)
       if (r && r.updated >= ep.updated) continue
-      const files = {}
-      for (const ch of CHANNELS) {
-        if (!ep.files?.[ch]) continue
-        const blob = await tx('files', 'readonly', s => s.get(`${ep.id}:${ch}`))
-        if (blob) files[ch] = { blob, name: ep.files[ch] }
-      }
+      const files = await blobsOf(ep)
       await (pushing = pushing.then(() => cloud.pushEpisode(ep, files)).catch(() => {}))
     }
   } catch { /* ui.cloud.error */ }
 }
 
 export async function saveEpisode () {
+  const at = changes
   if (!ui.episode.id) ui.episode.id = newId()
   const id = ui.episode.id
-  const f = getFiles()
+  const f = currentFiles()
   const fileMeta = {}
   try {
-    for (const ch of CHANNELS) {
-      if (f[ch]) {
-        fileMeta[ch] = f[ch].name
-        if (savedBlobs[ch] !== f[ch].blob) {
-          await tx('files', 'readwrite', s => s.put(f[ch].blob, `${id}:${ch}`))
-          savedBlobs[ch] = f[ch].blob
-        }
-      } else if (savedBlobs[ch]) {
-        await tx('files', 'readwrite', s => s.delete(`${id}:${ch}`))
-        delete savedBlobs[ch]
+    for (const k in f) {
+      fileMeta[k] = f[k].name
+      if (savedBlobs[k] !== f[k].blob) {
+        await tx('files', 'readwrite', s => s.put(f[k].blob, `${id}:${k}`))
+        savedBlobs[k] = f[k].blob
       }
+    }
+    // файлове, които вече не се ползват от никой клип
+    for (const k of Object.keys(savedBlobs)) {
+      if (f[k]) continue
+      await tx('files', 'readwrite', s => s.delete(`${id}:${k}`))
+      delete savedBlobs[k]
     }
     const record = {
       id,
@@ -141,7 +163,8 @@ export async function saveEpisode () {
     }
     await tx('episodes', 'readwrite', s => s.put(record))
     localStorage.setItem(LAST, id)
-    ui.episode.saved = true
+    ui.episode.saved = changes === at // ако нещо се е сменило междувременно — чака следващото запазване
+    if (ui.episode.saved && readPending()?.id === id) localStorage.removeItem(PENDING)
     schedulePush(record)
   } catch {
     ui.episode.saved = false
@@ -156,6 +179,7 @@ export async function flush () {
 }
 
 export async function openEpisode (id) {
+  const pending = readPending() // преди flush — то го изтрива
   await flush()
   try {
     let ep = await tx('episodes', 'readonly', s => s.get(id))
@@ -174,20 +198,38 @@ export async function openEpisode (id) {
       }
     }
     if (!ep) return false
+    // промени, незапазени при затваряне на таба → върху записания епизод
+    const rescue = pending && pending.id === id && pending.at > ep.updated ? pending : null
     suspend = true
     stop()
     clearAll()
+    clearImages()
     for (const k in savedBlobs) delete savedBlobs[k]
-    applySettings(ep.settings)
-    setEvents(ep.perf)
+    applySettings(rescue ? { ...rescue.settings, tracks: ep.settings?.tracks } : ep.settings)
+    setEvents(rescue ? rescue.perf : ep.perf)
     resetLive()
-    ui.episode = { id: ep.id, name: ep.name, saved: true }
-    for (const ch of CHANNELS) {
-      if (!ep.files?.[ch]) continue
-      const blob = await tx('files', 'readonly', s => s.get(`${id}:${ch}`))
-      if (blob) { loadFile(ch, blob, ep.files[ch], false); savedBlobs[ch] = blob }
+    ui.episode = { id: ep.id, name: rescue?.name || ep.name, saved: !rescue }
+    const blobs = await blobsOf(ep)
+    for (const k in blobs) {
+      if (isImage(blobs[k].blob)) registerImage(blobs[k].blob, blobs[k].name, k)
+      else registerFile(blobs[k].blob, blobs[k].name, k)
+      savedBlobs[k] = blobs[k].blob
     }
+    // стар епизод (по един файл на пътечка + отместване) → по един клип
+    if (!ep.settings?.tracks) {
+      for (const ch of CHANNELS) {
+        if (!blobs[ch]) continue
+        S.tracks[ch] = [{ id: newClipId(), file: ch, start: ep.settings?.mix?.[ch]?.offset || 0, in: 0, out: null, fin: 0, fout: 0 }]
+        S.mix[ch].offset = 0
+      }
+    }
+    // клиповете от резервното копие — само ако звукът им е тук
+    if (rescue?.settings?.tracks && Object.values(rescue.settings.tracks).flat().every(c => blobs[c.file])) {
+      for (const ch of CHANNELS) S.tracks[ch] = rescue.settings.tracks[ch] || []
+    }
+    syncUi()
     localStorage.setItem(LAST, id)
+    if (rescue) setTimeout(saveEpisode, 100)
     return true
   } catch {
     return false
@@ -199,8 +241,9 @@ export async function openEpisode (id) {
 /** where: 'local' — само от браузъра; 'cloud' — само от облака; 'both' — навсякъде. */
 export async function deleteEpisode (id, where = 'both') {
   if (where !== 'cloud') {
+    const ep = await tx('episodes', 'readonly', s => s.get(id))
     await tx('episodes', 'readwrite', s => s.delete(id))
-    await tx('files', 'readwrite', s => { for (const ch of CHANNELS) s.delete(`${id}:${ch}`) })
+    await tx('files', 'readwrite', s => { for (const k of new Set([...Object.keys(ep?.files || {}), ...CHANNELS])) s.delete(`${id}:${k}`) })
     if (ui.episode.id === id) { ui.episode.id = ''; localStorage.removeItem(LAST) }
   }
   if (where !== 'local' && ui.cloud.user) {
@@ -216,12 +259,7 @@ export async function renameEpisode (id, name) {
   ep.updated = Date.now()
   await tx('episodes', 'readwrite', s => s.put(ep))
   if (ui.cloud.user) {
-    const files = {}
-    for (const ch of CHANNELS) {
-      if (!ep.files?.[ch]) continue
-      const blob = await tx('files', 'readonly', s => s.get(`${id}:${ch}`))
-      if (blob) files[ch] = { blob, name: ep.files[ch] }
-    }
+    const files = await blobsOf(ep)
     pushing = pushing.then(() => cloud.pushEpisode(ep, files)).catch(() => {})
   }
 }
@@ -257,6 +295,7 @@ export async function newEpisode (tplId, fields = {}) {
   suspend = true
   stop()
   clearAll()
+  clearImages()
   for (const k in savedBlobs) delete savedBlobs[k]
   const keep = { host: S.host, guest: S.guest, channel: S.channel, wall: S.wall, fmt: S.fmt, grain: S.grain, scan: S.scan }
   const base = JSON.parse(JSON.stringify(DEFAULTS))
@@ -276,14 +315,16 @@ export async function newEpisode (tplId, fields = {}) {
 
 function schedule () {
   if (suspend) return
+  changes++
   ui.episode.saved = false
+  if (ui.episode.id) writePending()
   clearTimeout(timer)
   timer = setTimeout(saveEpisode, 1500)
 }
 
 export function startAutosave () {
   watch(S, schedule, { deep: true })
-  watch(() => [ui.perfVer, ui.episode.name, ...CHANNELS.map(c => ui.ch[c].kind + ui.ch[c].name)], schedule)
+  watch(() => [ui.perfVer, ui.episode.name, ...CHANNELS.map(c => ui.ch[c].kind + ui.ch[c].name)], schedule) // клиповете са в S
 }
 
 /** При старт: отваря последния епизод. Връща false, ако няма такъв. */

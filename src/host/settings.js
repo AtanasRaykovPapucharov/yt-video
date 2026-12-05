@@ -4,6 +4,9 @@
 //   ui — състояние на интерфейса (не се пази).
 import { reactive, watch } from 'vue'
 
+/** Звуковите пътечки. */
+export const CHANNELS = ['music', 'narr', 'intv']
+
 /** Визия на кукла. */
 export const HOST_LOOK = { style: 'hood', skin: '#e0a982', cloth: '#1f1e24', acc: '#ff4d2e', glasses: false, pierce: true, phones: true }
 export const GUEST_LOOK = { style: 'beanie', skin: '#c68863', cloth: '#23402f', acc: '#f0d64a', glasses: true, pierce: false, phones: false }
@@ -26,6 +29,18 @@ export const DEFAULTS = {
   guestName: 'Ива Петрова',             // примерно име
   guestRole: 'вокал · Мъртво вълнение', // примерен текст
   lower: true,          // лентата с надписи в началото (после я движи пътечката „Кукловод“)
+  // кои надписи се виждат (отметките до полетата)
+  show: { channel: true, wall: true, band: true, info: true, guestName: true, guestRole: true },
+
+  // водещият в ъгъла (картина в картината)
+  pip: false,           // в началото на епизода (после го движи пътечката „Кукловод“ — клавиш P)
+  pipCorner: 'br',      // tl | tr | bl | br
+  pipSize: 0.42,        // 0.25…0.6 — височина на рамката спрямо кадъра
+  pipPhoto: '',         // id на снимка на цял екран, докато водещият е в ъгъла
+
+  // истински снимки на плакатите отзад (фон „Мазе“): id на снимка за всеки плакат, '' — нарисуван
+  photos: ['', '', '', '', ''],
+  photoStyle: 'color',  // color | xerox (черно-бяло, като ксерокопие)
 
   // устни: за всеки глас поотделно (нагласят се с „Калибрирай“)
   lip: {
@@ -33,7 +48,10 @@ export const DEFAULTS = {
     intv: { gain: 1.2, gate: 0.012 }
   },
 
-  // пулт: сила, отместване (сек), заглушен
+  // клипове на всяка пътечка: { id, file, start, in, out, fin, fout } (сек) — виж clips.js
+  tracks: { music: [], narr: [], intv: [] },
+
+  // пулт: сила, заглушен; offset — къде пада първият клип в празна пътечка (шаблонът „Ревю“)
   mix: {
     music: { vol: 0.7, offset: 0, mute: false },
     narr: { vol: 1, offset: 0, mute: false },
@@ -59,12 +77,12 @@ const HEX = /^#[0-9a-f]{6}$/i
 
 /** Слива запазени данни върху стойности по подразбиране, като пази типовете. */
 export function merge (def, saved) {
-  if (Array.isArray(def)) return Array.isArray(saved) ? saved : def
+  if (Array.isArray(def)) return Array.isArray(saved) ? saved : [...def]
   const out = {}
   for (const k in def) {
     const d = def[k], s = saved?.[k]
     if (d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length) out[k] = merge(d, s && typeof s === 'object' ? s : {})
-    else if (d && typeof d === 'object') out[k] = s && typeof s === 'object' ? s : d
+    else if (d && typeof d === 'object') out[k] = s && typeof s === 'object' ? s : (Array.isArray(d) ? [...d] : { ...d })
     else if (s === undefined || typeof s !== typeof d) out[k] = d
     else if (typeof d === 'string' && d.startsWith('#') && !HEX.test(s)) out[k] = d
     else out[k] = s
@@ -76,7 +94,8 @@ const read = key => { try { return JSON.parse(localStorage.getItem(key) || '{}')
 const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* private mode */ } }
 
 /** Настройки на епизода — рендърът ги чете на всеки кадър. */
-export const S = reactive(merge(DEFAULTS, read('ug-puppeteer-2')))
+// клиповете идват само от отворения епизод (звукът е в IndexedDB, не в localStorage)
+export const S = reactive(merge(DEFAULTS, { ...read('ug-puppeteer-2'), tracks: undefined }))
 watch(S, () => write('ug-puppeteer-2', S), { deep: true })
 
 /** Заменя всички настройки (при отваряне на епизод или шаблон). */
@@ -88,7 +107,7 @@ export function applySettings (data) {
 export const P = reactive(merge(PREF_DEFAULTS, read('ug-prefs')))
 watch(P, () => write('ug-prefs', P), { deep: true })
 
-export const emptyCh = () => ({ kind: 'none', name: '', dur: 0 }) // kind: none | file | mic
+export const emptyCh = () => ({ kind: 'none', name: '', dur: 0, clips: 0 }) // kind: none | file | mic
 
 /** Състояние на интерфейса (не се пази). */
 export const ui = reactive({
@@ -98,6 +117,7 @@ export const ui = reactive({
   panel: true,          // панел на кукловода (ляво, по подразбиране отворен)
   ch: { music: emptyCh(), narr: emptyCh(), intv: emptyCh() },
   waveVer: 0,           // расте, когато се появи нова вълнова форма
+  imgVer: 0,            // расте, когато се зареди снимка
   status: '',           // кратък ред под лентата
   playing: false,
   pos: 0,               // позиция на общата лента (сек)
@@ -116,12 +136,21 @@ export const ui = reactive({
   canRedo: false,
   calibrating: '',      // id на гласа, който се калибрира
 
+  // монтаж
+  sel: '',              // id на избрания клип
+  dragClip: '',         // id на клипа, който се влачи в момента
+  dragInfo: '',         // надпис докато се влачи (време, дължина)
+  nudgeBig: false,      // Shift + , . — с цяла секунда
+  snap: null,           // време, към което се е „залепил“ влаченият клип (за водещата линия)
+  tl: { from: 0, len: 30, fit: true }, // видимата част от лентата (сек); fit — побира целия епизод
+
   // кукловод
   puppet: 'host',       // коя кукла управляваш: host | guest
   exp: { host: 'calm', guest: 'calm' },
   gaze: 'auto',         // auto | camera | partner
   hb: false,            // хедбенг (и двете кукли)
   lower: true,          // лентата с надписи в момента
+  pip: false,           // водещият е в ъгъла в момента
   autoHb: false,        // автопилотът е пуснал хедбенг
 
   // епизод

@@ -2,6 +2,8 @@
 import { S, ui, isDuo } from './settings.js'
 import { togglePlay, seek, position } from './mixer.js'
 import { perform, toggleTake, undo, redo } from './performance.js'
+import * as C from './clips.js'
+import { zoomIn, zoomOut, fit } from './viewport.js'
 
 export const EXP_ORDER = ['calm', 'smile', 'surp', 'angry']
 export const GAZE_ORDER = ['auto', 'camera', 'partner']
@@ -20,12 +22,32 @@ export const ACTIONS = [
   { id: 'gaze:cycle', key: 'G' },
   { id: 'hb', key: 'H' },
   { id: 'lower', key: 'L' },
+  { id: 'pip', key: 'P' },
   { id: 'take', key: 'R' },
   { id: 'play', key: 'space' },
   { id: 'home', key: 'Home' },
   { id: 'undo', key: 'Ctrl+Z' },
-  { id: 'redo', key: 'Ctrl+Shift+Z' }
+  { id: 'redo', key: 'Ctrl+Shift+Z' },
+  { id: 'split', key: 'S' },
+  { id: 'del', key: 'Delete' },
+  { id: 'rdel', key: 'Shift+Delete' },
+  { id: 'nudge', key: ', .' },
+  { id: 'zoomIn', key: '+' },
+  { id: 'zoomOut', key: '−' },
+  { id: 'zoomFit', key: '0' }
 ]
+
+/** Разделя на позицията: избрания клип, ако е под нея; иначе всичко под нея. */
+export function splitHere () {
+  const p = position(), f = ui.sel && C.find(ui.sel)
+  const only = f && f.clip.start < p && p < C.end(f.clip) ? { id: ui.sel } : {}
+  const made = C.split(p, only)
+  if (made.length === 1) ui.sel = made[0].id
+  return made.length
+}
+
+/** Има ли какво да се раздели на позицията (за бутона ✂). */
+export const canSplit = p => ['music', 'narr', 'intv'].some(ch => S.tracks[ch].some(c => p > c.start + C.MIN && p < C.end(c) - C.MIN))
 
 export function setPuppet (p) {
   if (p === 'guest' && !isDuo()) return
@@ -47,6 +69,8 @@ export function act (name) {
     perform('hb', !ui.hb)
   } else if (name === 'lower') {
     perform('lower', !ui.lower)
+  } else if (name === 'pip') {
+    perform('pip', !ui.pip)
   } else if (name === 'take') {
     toggleTake()
   } else if (name === 'play') {
@@ -57,6 +81,18 @@ export function act (name) {
     if (!ui.recording) undo()
   } else if (name === 'redo') {
     if (!ui.recording) redo()
+  } else if (name === 'split' || name === 'del' || name === 'rdel' || name === 'nudgeL' || name === 'nudgeR') {
+    if (ui.recording || ui.countdown || ui.take) return
+    if (name === 'split') splitHere()
+    else if (!ui.sel) return
+    else if (name === 'del' || name === 'rdel') C.removeClip(ui.sel, name === 'rdel')
+    else C.nudge(ui.sel, (name === 'nudgeL' ? -1 : 1) * (ui.nudgeBig ? 1 : 0.1))
+  } else if (name === 'zoomIn') {
+    zoomIn()
+  } else if (name === 'zoomOut') {
+    zoomOut()
+  } else if (name === 'zoomFit') {
+    fit()
   } else if (name === 'back') {
     if (!ui.recording) seek(position() - 2)
   } else if (name === 'fwd') {
@@ -71,4 +107,5 @@ export function resetLive () {
   ui.gaze = 'auto'
   ui.hb = false
   ui.lower = S.lower
+  ui.pip = S.pip
 }

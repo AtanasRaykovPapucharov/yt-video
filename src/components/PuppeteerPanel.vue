@@ -68,6 +68,25 @@
         color="grey-10" text-color="grey-4" toggle-color="secondary" toggle-text-color="dark"
       />
       <div class="muted small q-mt-xs">{{ t('pp.shotHint') }}</div>
+
+      <!-- водещият в ъгъла -->
+      <q-btn class="full-width big q-mt-md" no-caps unelevated :color="ui.pip ? 'primary' : 'grey-10'" :text-color="ui.pip ? 'dark' : 'grey-3'" :aria-pressed="ui.pip ? 'true' : 'false'" @click="act('pip')">
+        <span class="nw"><q-icon name="picture_in_picture_alt" class="q-mr-xs" />{{ t('pp.pip') }}<span class="kbd">P</span></span>
+      </q-btn>
+      <div class="pipset">
+        <div class="corners" role="radiogroup" :aria-label="t('pp.pipCorner')">
+          <button
+            v-for="c in CORNERS" :key="c" type="button" role="radio" class="corner" :class="[c, { on: S.pipCorner === c }]"
+            :aria-checked="S.pipCorner === c ? 'true' : 'false'" :aria-label="t('pp.corner.' + c)" :title="t('pp.corner.' + c)"
+            @click="S.pipCorner = c"
+          ><i /></button>
+        </div>
+        <div class="col">
+          <div class="muted small">{{ t('pp.pipSize') }} · {{ Math.round(S.pipSize * 100) }}%</div>
+          <q-slider v-model="S.pipSize" :min="0.25" :max="0.6" :step="0.01" color="primary" dense :aria-label="t('pp.pipSize')" />
+        </div>
+      </div>
+      <q-toggle v-model="S.pip" dense color="primary" class="q-mt-xs" :label="t('pp.pipStart')" @update:model-value="v => { if (!ui.playing) ui.pip = v }" />
     </section>
 
     <!-- автопилот и ритъм -->
@@ -104,6 +123,7 @@ import { act, setPuppet, EXP_ORDER, GAZE_ORDER } from '@/host/actions.js'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+const CORNERS = ['tl', 'tr', 'bl', 'br']
 
 const duo = computed(() => isDuo())
 const puppetsList = computed(() => [
@@ -174,4 +194,31 @@ section { padding: 12px 0; border-bottom: 1px solid var(--line); &:last-child { 
 .auto-note { margin-top: 8px; font-size: 12px; color: var(--acc); }
 .tgl :deep(.q-toggle__label) { line-height: 1.3; }
 .ctrl { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 40px; }
+.pipset { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+// малък екран 16:9 с четирите ъгъла
+.corners {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  width: 76px;
+  height: 46px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #151413;
+}
+.corner {
+  position: relative;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  &:hover { background: #26231f; }
+  i { position: absolute; width: 14px; height: 10px; border-radius: 2px; background: #4a443e; }
+  &.tl i { left: 2px; top: 2px; } &.tr i { right: 2px; top: 2px; }
+  &.bl i { left: 2px; bottom: 2px; } &.br i { right: 2px; bottom: 2px; }
+  &.on i { background: var(--acc); }
+  &:focus-visible { outline: 2px solid var(--acc); }
+}
 </style>

@@ -80,10 +80,10 @@ describe('PuppeteerPanel', () => {
 
 describe('PerfLane', () => {
   it('празна — подсказка; с маркери — брой и по един бутон на маркер', async () => {
-    let w = mount(PerfLane, { props: { view: 30 } })
+    let w = mount(PerfLane, { props: { len: 30 } })
     expect(w.text()).toContain('Включи Дубъл, пусни лентата')
     setEvents([{ t: 3, type: 'exp', who: 'host', v: 'smile' }, { t: 15, type: 'hb', v: true }])
-    w = mount(PerfLane, { props: { view: 30 } })
+    w = mount(PerfLane, { props: { len: 30 } })
     expect(w.text()).toContain('2 действия')
     const mk = w.findAll('.mk')
     expect(mk).toHaveLength(2)
@@ -94,25 +94,50 @@ describe('PerfLane', () => {
 
 describe('TrackLane', () => {
   it('празна пътечка кани за файл; заглушаването се превключва', async () => {
-    const w = mount(TrackLane, { props: { id: 'music', icon: 'music_note', view: 30 } })
-    expect(w.text()).toContain('Пусни файл тук или')
+    const w = mount(TrackLane, { props: { id: 'music', icon: 'music_note', len: 30 } })
+    expect(w.text()).toContain('Пусни файлове тук или')
     await btn(w, 'Заглуши Музика').trigger('click')
     expect(S.mix.music.mute).toBe(true)
     await nextTick()
     expect(btn(w, 'Пусни звука на Музика')).toBeTruthy()
     S.mix.music.mute = false
   })
-  it('заредена пътечка показва клипа на мястото на отместването', async () => {
-    const { loadFile } = await import('@/host/mixer.js')
-    loadFile('narr', new File([new Uint8Array(8)], 'glas.wav', { type: 'audio/wav' }))
-    await flushPromises(); await flushPromises()
-    S.mix.narr.offset = 6
-    const w = mount(TrackLane, { props: { id: 'narr', icon: 'mic', voice: true, view: 30 } })
+  it('клиповете стоят на мястото си в изгледа; извън него не се показват', async () => {
+    const { addFiles } = await import('@/host/mixer.js')
+    await addFiles('narr', [new File([new Uint8Array(8)], 'glas.wav', { type: 'audio/wav' }), new File([new Uint8Array(8)], 'vtori.wav', { type: 'audio/wav' })])
+    const C = await import('@/host/clips.js')
+    C.moveClip(S.tracks.narr[0].id, 6)  // glas: 6–10, vtori: 4–8 → подредба по начало
+    const w = mount(TrackLane, { props: { id: 'narr', icon: 'mic', voice: true, from: 0, len: 20 } })
+    await nextTick()
+    const clips = w.findAll('.clip')
+    expect(clips.map(c => c.find('.clipname').text())).toEqual(['vtori.wav', 'glas.wav'])
+    expect(clips[0].attributes('style')).toContain('left: 20%')
+    expect(clips[0].attributes('style')).toContain('width: 20%')
+    await w.setProps({ from: 9, len: 2 })      // приближено: виждат се 9–11 сек
+    expect(w.findAll('.clip').map(c => c.find('.clipname').text())).toEqual(['glas.wav'])
+    expect(w.find('.clip').attributes('style')).toContain('left: -150%')
+  })
+
+  it('щракване избира клипа; десен бутон отваря менюто с разделяне, сливане и изтриване', async () => {
+    const { addFiles, seek } = await import('@/host/mixer.js')
+    await addFiles('narr', [new File([new Uint8Array(8)], 'glas.wav', { type: 'audio/wav' })])
+    ui.sel = ''
+    seek(1)
+    const w = mount(TrackLane, { props: { id: 'narr', icon: 'mic', voice: true, len: 10 }, attachTo: document.body })
     await nextTick()
     const clip = w.find('.clip')
-    expect(clip.attributes('style')).toContain('left: 20%')
-    expect(clip.text()).toContain('glas.wav')
-    S.mix.narr.offset = 0
+    await clip.trigger('pointerdown', { button: 0, clientX: 5, clientY: 5, pointerType: 'mouse' })
+    window.dispatchEvent(new Event('pointerup'))
+    expect(ui.sel).toBe(S.tracks.narr[0].id)
+    await clip.trigger('contextmenu', { clientX: 10 })
+    await flushPromises()
+    const items = [...document.querySelectorAll('.q-menu .q-item')].map(n => n.textContent)
+    expect(items.some(x => x.includes('Раздели тук'))).toBe(true)
+    expect(items.some(x => x.includes('Изтрий и придърпай'))).toBe(true)
+    ;[...document.querySelectorAll('.q-menu .q-item')].find(n => n.textContent.includes('Раздели тук')).click()
+    await flushPromises()
+    expect(S.tracks.narr.map(c => [c.start, c.out])).toEqual([[0, 1], [1, 4]])
+    w.unmount()
   })
 })
 

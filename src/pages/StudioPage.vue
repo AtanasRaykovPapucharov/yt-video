@@ -40,7 +40,7 @@
       </div>
     </div>
 
-    <input ref="fileInput" type="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.flac" hidden @change="onFile">
+    <input ref="fileInput" type="file" multiple accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.flac" hidden @change="onFile">
   </q-page>
 </template>
 
@@ -53,7 +53,7 @@ import TimelinePanel from '@/components/TimelinePanel.vue'
 import TransportBar from '@/components/TransportBar.vue'
 import PuppeteerPanel from '@/components/PuppeteerPanel.vue'
 import { S, P, ui } from '@/host/settings.js'
-import { loadFile } from '@/host/mixer.js'
+import { addFiles } from '@/host/mixer.js'
 
 const { t } = useI18n()
 const $q = useQuasar()
@@ -79,9 +79,9 @@ const fileInput = useTemplateRef('fileInput')
 let target = 'narr'
 function pick (id) { target = id; fileInput.value?.click() }
 function onFile (e) {
-  const f = e.target.files?.[0]
+  const list = [...(e.target.files || [])]
   e.target.value = ''
-  if (f) loadFile(target, f)
+  if (list.length) addFiles(target, list)
 }
 </script>
 

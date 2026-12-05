@@ -5,8 +5,11 @@ import { act } from './actions.js'
 const MAP = {
   Digit1: 'exp:calm', Digit2: 'exp:smile', Digit3: 'exp:surp', Digit4: 'exp:angry',
   Numpad1: 'exp:calm', Numpad2: 'exp:smile', Numpad3: 'exp:surp', Numpad4: 'exp:angry',
-  KeyQ: 'puppet', KeyG: 'gaze:cycle', KeyH: 'hb', KeyL: 'lower', KeyR: 'take',
-  Home: 'home', ArrowLeft: 'back', ArrowRight: 'fwd'
+  KeyQ: 'puppet', KeyG: 'gaze:cycle', KeyH: 'hb', KeyL: 'lower', KeyP: 'pip', KeyR: 'take',
+  Home: 'home', ArrowLeft: 'back', ArrowRight: 'fwd',
+  // монтаж
+  KeyS: 'split', Delete: 'del', Backspace: 'del', Comma: 'nudgeL', Period: 'nudgeR',
+  Equal: 'zoomIn', NumpadAdd: 'zoomIn', Minus: 'zoomOut', NumpadSubtract: 'zoomOut', Digit0: 'zoomFit', Numpad0: 'zoomFit'
 }
 
 function onKey (e) {
@@ -19,7 +22,17 @@ function onKey (e) {
     return
   }
   if (e.code === 'Escape' && ui.settings) { ui.settings = false; return }
-  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+  if (e.code === 'Escape' && ui.sel) { ui.sel = ''; return }
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  // Shift + Delete — изтрий и придърпай; Shift + , . — с цяла секунда (тези може да се задържат)
+  if (e.shiftKey && (e.code === 'Delete' || e.code === 'Backspace')) { e.preventDefault(); act('rdel'); return }
+  if (e.code === 'Comma' || e.code === 'Period') {
+    e.preventDefault()
+    ui.nudgeBig = e.shiftKey
+    act(MAP[e.code])
+    return
+  }
+  if (e.repeat) return
   if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { ui.dlg.help = true; return }
   if (e.code === 'Space') {
     if (t.closest?.('button,[role=button],[role=slider]')) return

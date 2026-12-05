@@ -26,9 +26,9 @@
       <i18n-t keypath="perf.emptyHint" scope="global" tag="span"><template #take><b>{{ t('tl.take') }}</b></template></i18n-t>
     </span>
     <button
-      v-for="e in all" :key="(e.live ? 't' : 'e') + e.id" type="button"
+      v-for="e in visible" :key="(e.live ? 't' : 'e') + e.id" type="button"
       class="mk" :class="['row-' + rowOf(e), { live: e.live, sel: sel === e.id }]"
-      :style="{ left: pct(e.t), '--c': colorOf(e) }"
+      :style="{ left: pct(e.t - from), '--c': colorOf(e) }"
       :aria-label="t('perf.at', { what: describe(e), time: fmtTime(e.t) })"
       @pointerdown.stop="mkDown(e, $event)"
     >
@@ -65,7 +65,10 @@ import { getEvents, getTakeEvents, removeEvent, moveEvent, beginMove, clearEvent
 import { act } from '@/host/actions.js'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps({ view: { type: Number, required: true } })
+const props = defineProps({
+  from: { type: Number, default: 0 }, // видимата част: от коя секунда
+  len: { type: Number, required: true } // колко секунди се виждат
+})
 const emit = defineEmits(['seek'])
 const { t } = useI18n()
 const body = useTemplateRef('body')
@@ -79,23 +82,25 @@ const events = computed(() => { void ui.perfVer; return [...getEvents()] })
 const takeList = computed(() => { void ui.perfVer; return getTakeEvents().map(e => ({ ...e, live: true })) })
 const all = computed(() => events.value.concat(takeList.value))
 const count = computed(() => events.value.length)
+const visible = computed(() => all.value.filter(e => e.t >= props.from - 1 && e.t <= props.from + props.len + 1))
 
-const pct = x => (x / props.view * 100) + '%'
+const pct = x => (x / props.len * 100) + '%'
 const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 const rowOf = e => (e.type === 'exp' ? (e.who === 'guest' ? 2 : 1) : 3)
-const iconOf = e => ({ gaze: 'visibility', hb: 'bolt', lower: 'subtitles' })[e.type]
+const iconOf = e => ({ gaze: 'visibility', hb: 'bolt', lower: 'subtitles', pip: 'picture_in_picture_alt' })[e.type]
 const colorOf = e => (e.type === 'exp' ? (e.who === 'guest' ? S.guest.acc : S.host.acc) : '#9fb6ff')
 
 function describe (e) {
   if (e.type === 'exp') return `${t(e.who === 'guest' ? 'track.guestCap' : 'track.hostCap')}: ${t('exp.' + e.v)}`
   if (e.type === 'gaze') return `${t('pp.gaze')}: ${t('gaze.' + e.v)}`
   if (e.type === 'hb') return t(e.v ? 'perf.hbOn' : 'perf.hbOff')
+  if (e.type === 'pip') return t(e.v ? 'perf.pipOn' : 'perf.pipOff')
   return t(e.v ? 'perf.lowerOn' : 'perf.lowerOff')
 }
 
 function seekAt (e) {
   const r = body.value.getBoundingClientRect()
-  emit('seek', Math.max(0, (e.clientX - r.left) / r.width * props.view))
+  emit('seek', Math.max(0, props.from + (e.clientX - r.left) / r.width * props.len))
 }
 
 // щракване → меню; влачене → премества маркера
@@ -109,7 +114,7 @@ function mkDown (mk, e) {
     if (!moved && Math.abs(dx) < 4) return
     if (!moved) beginMove() // за „Отмени“
     moved = true
-    moveEvent(mk.id, Math.max(0, start + dx / r.width * props.view))
+    moveEvent(mk.id, Math.max(0, start + dx / r.width * props.len))
   }
   const up = () => {
     window.removeEventListener('pointermove', move)
@@ -135,6 +140,8 @@ function mkDown (mk, e) {
 .body {
   position: relative;
   height: 62px;
+  overflow: clip;              // при приближаване маркерите извън изгледа не излизат върху заглавията
+  overflow-clip-margin: 12px;  // но крайните се виждат цели
   background: repeating-linear-gradient(90deg, transparent 0 59px, rgba(255, 255, 255, .025) 59px 60px);
 }
 .empty {

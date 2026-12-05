@@ -11,7 +11,7 @@ create table if not exists public.episodes (
   name       text        not null default '' check (char_length(name) <= 120),
   settings   jsonb       not null default '{}'::jsonb,  -- визия, сцена, надписи, пулт
   perf       jsonb       not null default '[]'::jsonb,  -- маркерите от пътечката „Кукловод“
-  files      jsonb       not null default '{}'::jsonb,  -- { music|narr|intv: { name, size, type, path } }
+  files      jsonb       not null default '{}'::jsonb,  -- { <файл>: { name, size, type, path } } — звук и снимки; клиповете са в settings.tracks
   dur        double precision not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -45,8 +45,9 @@ create policy "episodes: delete own" on public.episodes
   for delete to authenticated
   using ((select auth.uid()) = user_id);
 
--- ---------------------------------------------------------------- звук
--- Частна кофа; пътят е <user_id>/<епизод>/<пътечка>. До 200 MB на файл.
+-- ---------------------------------------------------------------- звук и снимки
+-- Частна кофа; пътят е <user_id>/<епизод>/<файл>. До 200 MB на файл.
+-- Снимките за плакатите също са тук (смалени до 1600 px, JPEG) — кофата не ограничава типа.
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('audio', 'audio', false, 209715200)
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;

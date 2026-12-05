@@ -35,3 +35,23 @@ test('хоризонтално: сцената и пулта са един до 
   expect(c.x).toBeGreaterThanOrEqual(s.x + s.width - 1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(915)
 })
+
+test('монтаж с пръст: докосване избира, второ докосване — меню, ✂ разделя', async ({ page }) => {
+  await startEpisode(page)
+  await page.locator('[data-ch="narr"]').locator('xpath=preceding-sibling::div[1]').locator('input[type=file]').setInputFiles([file('glas.wav', 6)])
+  const clip = page.locator('[data-ch="narr"] .clip')
+  await expect(clip).toHaveCount(1)
+  await page.locator('.ruler').scrollIntoViewIfNeeded()
+  const r = await page.locator('.ruler').boundingBox()
+  await page.touchscreen.tap(r.x + r.width * 3 / 30, r.y + r.height / 2)   // позиция 3 сек
+  await expect(page.locator('.time')).toContainText('0:03')
+  await page.getByRole('button', { name: 'Раздели на позицията' }).tap()
+  await expect(clip).toHaveCount(2)
+  const b = await clip.first().boundingBox()
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+  await expect(clip.first()).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(400) // второто докосване — отделно, не двойно
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+  await page.locator('.q-menu .q-item').filter({ hasText: 'Слей със следващия' }).tap()
+  await expect(clip).toHaveCount(1)
+})

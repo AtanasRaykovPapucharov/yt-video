@@ -41,7 +41,8 @@ test('два браузъра, един профил', async ({ browser }) => {
   await A.locator('.q-popup-edit input').fill('Облачен 2'); await A.keyboard.press('Enter')
   await expect.poll(async () => (await cloudState()).rows[0]?.name, { timeout: 15000 }).toBe('Облачен 2')
   st = await cloudState()
-  expect(Object.keys(st.rows[0].files).sort()).toEqual(['intv', 'music', 'narr'])
+  expect(Object.values(st.rows[0].files).map(f => f.name).sort()).toEqual(['glas.wav', 'gost.wav', 'muzika.wav'])
+  expect(Object.values(st.rows[0].settings.tracks).flat()).toHaveLength(3)
 
   // второ устройство
   const B = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()

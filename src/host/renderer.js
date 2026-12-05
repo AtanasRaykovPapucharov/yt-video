@@ -5,7 +5,8 @@ import { tickPerformance } from './performance.js'
 import { pollGamepad } from './gamepad.js'
 import { drawHost } from './character.js'
 import { buildBackground, drawLiveBackground } from './scene.js'
-import { clamp, fitFont, inkFor, timecode } from './util.js'
+import { clamp, fitFont, inkFor, timecode, roundRect } from './util.js'
+import { imageFor } from './photos.js'
 import { t as tr } from '@/i18n/index.js'
 
 // Изражения: brow — наклон на веждите, browY — височина, smile — извивка на устата,
@@ -28,13 +29,13 @@ const makePuppet = () => ({
 const puppets = { host: makePuppet(), guest: makePuppet() }
 
 const beat = { env: 0, avg: 0.1, last: 0, level: 0 } // ритъм на музиката
-const lay = { duoT: 0, ltp: 1 }                       // преход соло ↔ интервю; лента с надписи
+const lay = { duoT: 0, ltp: 1, pipT: 0 }             // преход соло ↔ интервю; лента с надписи; водещ в ъгъла
 const ptr = { x: 0, y: 0, down: false, time: -9 }     // показалец за ръчен поглед
 
 let cv = null, ctx = null, W = 1920, H = 1080, k = 1.5
 let ov = null, octx = null // слой само за прегледа (не влиза във видеото)
 let lastLayout = null
-let bgCache = null, grainP = [], scanP = null
+let bgCache = null, bgKey = '', grainP = [], scanP = null
 let raf = 0, last = 0
 const meters = {}
 
@@ -74,14 +75,44 @@ export function pointer (x, y, down) {
 const lerp = (a, b, t) => a + (b - a) * t
 const lerpPos = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), k: lerp(a.k, b.k, t) })
 
+const ease = x => x * x * (3 - 2 * x)
+
+/**
+ * Рамката на водещия в ъгъла: { x, y, w, h }.
+ * Горе вляво се отмества под името на канала; при Shorts долу е над бутоните на YouTube.
+ */
+export function pipBox () {
+  const v = S.fmt === 'v', m = 34 * k, size = clamp(S.pipSize, 0.25, 0.6)
+  const h = v ? H * size * 0.62 : H * size, w = h * 0.82
+  const left = S.pipCorner[1] === 'l', top = S.pipCorner[0] === 't'
+  const logo = left && S.show.channel && S.channel.trim() ? (v ? 120 : 92) * k : 0
+  // при Shorts дясната колона (харесване, коментари) е на YouTube — рамката е вляво от нея
+  const x = left ? m : (v ? W * 0.84 - m * 0.5 : W - m) - w
+  const y = top ? m + logo : (v ? H * 0.8 : H - m) - h
+  return { x, y, w, h }
+}
+
 function layout () {
   lay.duoT += ((isDuo() ? 1 : 0) - lay.duoT) * 0.07
-  const e = lay.duoT * lay.duoT * (3 - 2 * lay.duoT), v = S.fmt === 'v'
+  lay.pipT += ((ui.pip ? 1 : 0) - lay.pipT) * 0.09
+  const e = ease(lay.duoT), pe = ease(lay.pipT), v = S.fmt === 'v'
   const solo = { x: v ? W / 2 : W * 0.57, y: H * 0.47, k }
   const dh = v ? { x: W * 0.3, y: H * 0.56, k: k * 0.56 } : { x: W * 0.29, y: H * 0.5, k: k * 0.86 }
   const dg = v ? { x: W * 0.7, y: H * 0.56, k: k * 0.56 } : { x: W * 0.71, y: H * 0.5, k: k * 0.86 }
   const off = { x: W * 1.35, y: dg.y, k: dg.k }
-  return { host: lerpPos(solo, dh, e), guest: { ...lerpPos(off, dg, e), flip: true }, e }
+  let host = lerpPos(solo, dh, e), guest = lerpPos(off, dg, e)
+  const box = pipBox()
+  if (pe > 0.001) {
+    // в рамката се вижда до гърдите: от върха на прическата (≈ −290) до ≈ +410
+    const kb = box.h / 700
+    host = lerpPos(host, { x: box.x + box.w / 2, y: box.y + 300 * kb, k: kb }, pe)
+    // при интервю гостът застава в средата, обърнат към рамката
+    const gx = S.pipCorner[1] === 'l' ? W * 0.56 : W * 0.44
+    guest = lerpPos(guest, { x: v ? W / 2 : gx, y: H * 0.47, k: v ? k * 0.9 : k }, pe * e)
+  }
+  // гостът е огледален (гледа наляво към водещия); ако рамката е вдясно — гледа надясно
+  const swap = pe >= 0.5 && S.pipCorner[1] === 'r'
+  return { host, guest: { ...guest, flip: !swap }, e, pip: pe, box, swap }
 }
 
 /* ---------- демо глас ---------- */
@@ -174,7 +205,7 @@ function updatePuppet (p, t, dt, a, o) {
 /* ---------- надписи и ефекти ---------- */
 
 function drawLogo () {
-  if (!S.channel.trim()) return
+  if (!S.show.channel || !S.channel.trim()) return
   ctx.save(); ctx.translate(40 * k, (S.fmt === 'v' ? 60 : 36) * k); ctx.rotate(-0.035)
   const f = fitFont(ctx, S.channel, 900, 26 * k, 'Unbounded, sans-serif', W * 0.5)
   const p = 14 * k, h = f.size + p * 1.4, w = f.w + p * 2 + 8 * k
@@ -185,18 +216,25 @@ function drawLogo () {
   ctx.restore()
 }
 
-/** Лента: при соло — групата, при интервю — гостът. */
-function drawLowerThird (duo) {
+/** Лента: при соло — групата, при интервю — гостът. Скритите с отметка полета не се показват. */
+function drawLowerThird (duo, L) {
   lay.ltp += ((ui.lower ? 1 : 0) - lay.ltp) * 0.12
-  const p = lay.ltp
-  const guest = duo && S.guestName.trim()
-  const title = guest ? S.guestName : S.band, sub = guest ? S.guestRole : S.info
+  const p = lay.ltp, sh = S.show
+  const guest = duo && ((sh.guestName && S.guestName.trim()) || (sh.guestRole && S.guestRole.trim()))
+  const title = guest ? (sh.guestName ? S.guestName : '') : (sh.band ? S.band : '')
+  const sub = guest ? (sh.guestRole ? S.guestRole : '') : (sh.info ? S.info : '')
   const acc = guest ? S.guest.acc : S.host.acc
   if (p < 0.01 || (!title.trim() && !sub.trim())) return
   const e = 1 - Math.pow(1 - p, 3), v = S.fmt === 'v'
-  const right = guest && !v // при интервю лентата е под госта (вдясно)
-  // при Shorts лентата е над бутоните на YouTube
-  const x0 = (v ? 50 : 70) * k, y0 = v ? H * 0.64 : H - 210 * k, max = (right ? W * 0.5 : W - x0 * 2) - 40 * k, pad = 20 * k
+  // при интервю лентата е под госта (вдясно); водещият долу в ъгъла — лентата е от другата страна
+  const pipBottom = L.pip > 0.5 && S.pipCorner[0] === 'b'
+  let right = guest && !v
+  if (pipBottom && !v) right = S.pipCorner[1] === 'l'
+  // при Shorts лентата е над бутоните на YouTube (и над рамката на водещия, ако е долу)
+  const x0 = (v ? 50 : 70) * k, pad = 20 * k
+  const max = (right || pipBottom ? W * 0.5 : W - x0 * 2) - 40 * k
+  let y0 = v ? H * 0.64 : H - 210 * k
+  if (v && pipBottom) y0 = Math.min(y0, L.box.y - 150 * k)
   const bf = fitFont(ctx, title, 900, 50 * k, 'Unbounded, sans-serif', max)
   const h1 = bf.size + pad * 1.2, w1 = bf.w + pad * 2
   ctx.font = `500 ${26 * k}px Rubik, sans-serif`
@@ -217,6 +255,45 @@ function drawLowerThird (duo) {
     ctx.fillStyle = '#f2ece2'; ctx.font = `500 ${26 * k}px Rubik, sans-serif`
     ctx.fillText(sub, 14 * k + pad, h1 + h2 / 2 + k, max)
   }
+  ctx.restore()
+}
+
+/** Голяма снимка на цял екран, докато водещият е в ъгъла (бавно приближаване). */
+function drawPipPhoto (t, a) {
+  if (a < 0.01 || !S.pipPhoto) return
+  const im = imageFor(S.pipPhoto, S.photoStyle === 'xerox')
+  if (!im) return
+  const z = 1.04 + Math.sin(t * 0.05) * 0.03
+  const s = Math.max(W / im.width, H / im.height) * z
+  ctx.save()
+  ctx.globalAlpha = a
+  ctx.drawImage(im, (W - im.width * s) / 2, (H - im.height * s) / 2, im.width * s, im.height * s)
+  const g = ctx.createLinearGradient(0, H * 0.55, 0, H) // долу по-тъмно — за лентата с надписи
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)')
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
+  ctx.restore()
+}
+
+/** Водещият: на цял кадър или в рамка в ъгъла (с плавен преход между двете). */
+function drawFramedHost (p, t, L) {
+  const a = L.pip
+  if (a < 0.001) { drawHost(ctx, p, S.host, t, L.host); return }
+  const b = L.box
+  const x = lerp(0, b.x, a), y = lerp(0, b.y, a), w = lerp(W, b.w, a), h = lerp(H, b.h, a), r = 18 * k * a
+  ctx.save()
+  ctx.globalAlpha = a * 0.5 // сянка
+  ctx.fillStyle = '#000'; roundRect(ctx, x + 10 * k, y + 12 * k, w, h, r); ctx.fill()
+  ctx.globalAlpha = 1
+  roundRect(ctx, x, y, w, h, r); ctx.clip()
+  const bg = ctx.createLinearGradient(0, y, 0, y + h) // собствен фон в рамката
+  bg.addColorStop(0, `rgba(42,34,30,${a})`); bg.addColorStop(1, `rgba(14,12,12,${a})`)
+  ctx.fillStyle = bg; ctx.fillRect(x, y, w, h)
+  drawHost(ctx, p, S.host, t, L.host)
+  ctx.restore()
+  ctx.save()
+  ctx.globalAlpha = a
+  ctx.strokeStyle = S.host.acc; ctx.lineWidth = 6 * k
+  roundRect(ctx, x, y, w, h, r); ctx.stroke()
   ctx.restore()
 }
 
@@ -324,17 +401,23 @@ function frame (now) {
 
   const L = layout()
   pollGamepad(L, k, pointer)
-  updatePuppet(H_, t, dt, hostA, { exp: ui.exp.host, side: 1, flip: false, partnerTalk: G.talk, active: ui.puppet === 'host', duo, pos: L.host, lip: S.lip.narr })
-  updatePuppet(G, t, dt, guestA, { exp: ui.exp.guest, side: -1, flip: true, partnerTalk: H_.talk, active: ui.puppet === 'guest', duo, pos: L.guest, lip: S.lip.intv })
+  updatePuppet(H_, t, dt, hostA, { exp: ui.exp.host, side: L.swap ? -1 : 1, flip: false, partnerTalk: G.talk, active: ui.puppet === 'host', duo, pos: L.host, lip: S.lip.narr })
+  updatePuppet(G, t, dt, guestA, { exp: ui.exp.guest, side: L.swap ? 1 : -1, flip: L.guest.flip, partnerTalk: H_.talk, active: ui.puppet === 'guest', duo, pos: L.guest, lip: S.lip.intv })
 
-  if (!bgCache) bgCache = buildBackground(S, W, H, k)
+  // фонът се рисува наново, когато се сменят снимките на плакатите
+  const key = [S.bg, S.fmt, S.photos.join(','), S.photoStyle, ui.imgVer].join('|')
+  if (!bgCache || key !== bgKey) {
+    bgKey = key
+    bgCache = buildBackground(S, W, H, k, i => imageFor(S.photos[i], S.photoStyle === 'xerox'))
+  }
   ctx.drawImage(bgCache, 0, 0)
-  const cx = lerp(L.host.x, W / 2, L.e)
-  drawLiveBackground(ctx, S, { acc: S.host.acc, beat: beat.env, level: beat.level, cx, cy: H * 0.47, duo: L.e > 0.5 }, t, W, H, k)
+  const cx = lerp(lerp(L.host.x, W / 2, L.e), W / 2, L.pip)
+  drawLiveBackground(ctx, S, { acc: S.host.acc, beat: beat.env, level: beat.level, cx, cy: H * 0.47, duo: L.e > 0.5, pip: L.pip > 0.5 }, t, W, H, k)
+  drawPipPhoto(t, L.pip)
   if (L.e > 0.01) drawHost(ctx, G, S.guest, t, L.guest)
-  drawHost(ctx, H_, S.host, t, L.host)
+  drawFramedHost(H_, t, L)
   drawLogo()
-  if (!rt.clean) drawLowerThird(duo)
+  if (!rt.clean) drawLowerThird(duo, L)
   drawFx()
   if (S.recf) drawRecFrame(t)
   drawOverlay(t, L, duo)

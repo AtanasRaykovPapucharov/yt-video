@@ -13,7 +13,13 @@ class FakeAnalyser extends FakeNode {
   getFloatTimeDomainData (a) { a.fill(globalThis.__level || 0) }
   getByteFrequencyData (a) { a.fill(globalThis.__bins || 0) }
 }
-class FakeGain extends FakeNode { constructor () { super(); this.gain = { value: 1 } } }
+class FakeParam {
+  constructor () { this.value = 1; this.events = [] }
+  cancelScheduledValues () { this.events = [] }
+  setValueAtTime (v, t) { this.events.push(['set', v, t]) }
+  linearRampToValueAtTime (v, t) { this.events.push(['ramp', v, t]) }
+}
+class FakeGain extends FakeNode { constructor () { super(); this.gain = new FakeParam() } }
 export class FakeAudioContext {
   constructor () { this.state = 'running'; this.sampleRate = 48000; this.currentTime = 0; this.destination = new FakeNode() }
   createAnalyser () { return new FakeAnalyser() }

@@ -28,20 +28,24 @@
           <q-toggle v-model="S.recf" :label="t('settings.recFrame')" color="primary" />
         </div>
         <p v-if="S.bg === 'green'" class="note">{{ t('settings.greenNote') }}</p>
+        <PhotoSlots />
       </div>
     </q-expansion-item>
     <q-separator />
 
     <q-expansion-item icon="title" :label="t('settings.captions')" group="s">
       <div class="q-px-md q-pb-md q-gutter-y-sm">
-        <q-input v-model="S.channel" :label="t('settings.channel')" filled dense dark maxlength="32" />
-        <q-input v-model="S.wall" :label="t('settings.wall')" filled dense dark maxlength="24" />
-        <div class="lbl">{{ t('settings.lowerSolo') }}</div>
-        <q-input v-model="S.band" :label="t('settings.band')" filled dense dark maxlength="40" />
-        <q-input v-model="S.info" :label="t('settings.info')" filled dense dark maxlength="48" />
-        <div class="lbl">{{ t('settings.lowerDuo') }}</div>
-        <q-input v-model="S.guestName" :label="t('settings.guestName')" filled dense dark maxlength="40" />
-        <q-input v-model="S.guestRole" :label="t('settings.guestRole')" filled dense dark maxlength="48" />
+        <p class="note q-mt-none">{{ t('settings.showNote') }}</p>
+        <template v-for="f in fields" :key="f.id">
+          <div v-if="f.group" class="lbl">{{ f.group }}</div>
+          <q-input v-model="S[f.id]" :label="f.label" filled dense dark :maxlength="f.max" :class="{ off: !S.show[f.id] }">
+            <template #before>
+              <q-checkbox v-model="S.show[f.id]" dense color="primary" :aria-label="t('settings.showField', { field: f.label })">
+                <q-tooltip>{{ S.show[f.id] ? t('settings.shown') : t('settings.hidden') }}</q-tooltip>
+              </q-checkbox>
+            </template>
+          </q-input>
+        </template>
         <q-toggle v-model="S.lower" color="primary" :label="t('settings.lowerStart')" />
         <p class="note">{{ t('settings.namesNote') }} <span class="kbd">L</span></p>
       </div>
@@ -89,6 +93,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import PuppetLook from '@/components/PuppetLook.vue'
+import PhotoSlots from '@/components/PhotoSlots.vue'
 import { S, P, ui } from '@/host/settings.js'
 import { setSize, invalidateBackground } from '@/host/renderer.js'
 import { calibrate } from '@/host/mixer.js'
@@ -108,6 +113,15 @@ const seg = {
 }
 const backgrounds = computed(() => ['basement', 'stage', 'dark', 'green'].map(v => ({ label: t('bg.' + v), value: v })))
 const formats = [{ label: 'YouTube 16:9', value: 'h' }, { label: 'Shorts 9:16', value: 'v' }]
+// надписите в кадъра — всеки с отметка „показвай“
+const fields = computed(() => [
+  { id: 'channel', label: t('settings.channel'), max: 32 },
+  { id: 'wall', label: t('settings.wall'), max: 24 },
+  { id: 'band', label: t('settings.band'), max: 40, group: t('settings.lowerSolo') },
+  { id: 'info', label: t('settings.info'), max: 48 },
+  { id: 'guestName', label: t('settings.guestName'), max: 40, group: t('settings.lowerDuo') },
+  { id: 'guestRole', label: t('settings.guestRole'), max: 48 }
+])
 const voices = computed(() => [{ id: 'narr', label: t('settings.voiceNarr') }, { id: 'intv', label: t('settings.voiceIntv') }])
 
 watch(() => S.fmt, setSize)
@@ -126,5 +140,7 @@ watch(() => S.bg, invalidateBackground)
   margin: 14px 0 6px;
   &:first-child { margin-top: 4px; }
 }
+.off :deep(.q-field__native) { text-decoration: line-through; opacity: .5; }
+.settings :deep(.q-field__before) { padding-right: 6px; }
 .voice { padding: 8px 0 12px; border-bottom: 1px solid var(--line); &:last-child { border-bottom: 0; } }
 </style>

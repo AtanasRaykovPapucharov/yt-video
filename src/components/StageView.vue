@@ -39,7 +39,9 @@
 import { ref, computed, onMounted, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { S, ui, isDemo } from '@/host/settings.js'
 import { startRenderer, pointer, getSize } from '@/host/renderer.js'
-import { loadFile } from '@/host/mixer.js'
+import { addFiles } from '@/host/mixer.js'
+import { fillPosters, isImage } from '@/host/photos.js'
+import { Notify } from 'quasar'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -62,8 +64,11 @@ const zones = [
 function drop (id, e) {
   over.value = ''
   ui.dragging = false
-  const f = e.dataTransfer?.files?.[0]
-  if (f) loadFile(id, f)
+  const list = [...(e.dataTransfer?.files || [])]
+  // снимките отиват на плакатите отзад, звукът — в пътечката (след последния клип)
+  const pics = list.filter(isImage), audio = list.filter(f => !isImage(f))
+  if (pics.length) fillPosters(pics, S.fmt === 'v' ? 4 : 5).then(n => n && Notify.create({ message: t('photos.dropped', n), color: 'grey-9', position: 'top' }))
+  if (audio.length) addFiles(id, audio)
 }
 
 // canvas-ът се вписва в мястото, като пази пропорциите

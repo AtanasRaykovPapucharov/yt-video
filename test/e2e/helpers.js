@@ -1,6 +1,7 @@
 // Общо за e2e: синтетични WAV файлове, начален екран, следене за грешки.
 import { expect } from '@playwright/test'
 import { Buffer } from 'node:buffer'
+import * as zlibMod from 'node:zlib'
 
 /** WAV 16-bit моно: тон с честота hz за sec секунди (0 = тишина). */
 export function wav (sec = 3, hz = 220, rate = 8000) {
@@ -34,3 +35,24 @@ export async function startEpisode (page, tpl = 'Разказ', name = 'Тест
 export const resetCloud = () => fetch('http://127.0.0.1:54399/__reset', { method: 'POST' })
 export const cloudState = () => fetch('http://127.0.0.1:54399/__state').then(r => r.json())
 export const failUploads = n => fetch('http://127.0.0.1:54399/__fail?n=' + n, { method: 'POST' })
+
+/** PNG w×h с цветни ивици (за „снимка на групата“) — без външни файлове. */
+export function png (w = 320, h = 200, seed = 1) {
+  const { deflateSync, crc32 } = zlibMod
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0
+    for (let x = 0; x < w; x++) {
+      const i = y * (w * 3 + 1) + 1 + x * 3, band = Math.floor((x + y * seed) / 40) % 3
+      raw[i] = band === 0 ? 220 : 40 + seed * 30; raw[i + 1] = band === 1 ? 200 : 60; raw[i + 2] = band === 2 ? 230 : 80 + y % 60
+    }
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type), data]), crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0)
+    return Buffer.concat([len, td, crc])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+export const photo = (name, w, h, seed) => ({ name, mimeType: 'image/png', buffer: png(w, h, seed) })
