@@ -61,6 +61,19 @@ describe('файлове → клипове', () => {
     expect(n.mock.calls[0][0].message).toContain('bележки.txt')
   })
 
+  it('нечетим файл (повреден или непознат формат) — известие, без клип и без вечно чакане', async () => {
+    vi.useFakeTimers()
+    const n = vi.spyOn(Notify, 'create').mockImplementation(() => {})
+    vi.spyOn(globalThis.AudioContext.prototype, 'decodeAudioData').mockRejectedValueOnce(new Error('EncodingError'))
+    const p = mixer.addFiles('narr', [new File([new Uint8Array(20)], 'povreden.mp3', { type: 'audio/mpeg' })])
+    await vi.advanceTimersByTimeAsync(4100)
+    expect(await p).toEqual([])
+    vi.useRealTimers()
+    expect(S.tracks.narr).toHaveLength(0)
+    expect(n.mock.calls.at(-1)[0]).toMatchObject({ color: 'negative' })
+    expect(n.mock.calls.at(-1)[0].message).toContain('povreden.mp3')
+  })
+
   it('loadFile заменя пътечката с един файл (бърз клип)', async () => {
     await mixer.addFiles('narr', [wav('a.wav'), wav('b.wav')])
     await mixer.loadFile('narr', wav('nov.wav'))

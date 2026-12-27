@@ -5,7 +5,8 @@ import { Notify } from 'quasar'
 import { S, P, ui, DEFAULTS, applySettings } from './settings.js'
 import { CHANNELS, getFiles, registerFile, clearAll, stop, syncUi } from './mixer.js'
 import { usedFiles, newClipId } from './clips.js'
-import { getImages, registerImage, usedImages, clearImages, isImage } from './photos.js'
+import { getImages, registerImage, usedImages, clearImages, isImage, lookImages } from './photos.js'
+import { getVideos, registerVideo, usedVideos, clearVideos } from './media.js'
 import { exportEvents, setEvents, clearEvents } from './performance.js'
 import { resetLive } from './actions.js'
 import { t } from '@/i18n/index.js'
@@ -90,6 +91,8 @@ function currentFiles () {
   const f = getFiles(), im = getImages(), out = {}
   for (const k of usedFiles()) if (f[k]) out[k] = f[k]
   for (const k of usedImages()) if (im[k]) out[k] = im[k]
+  const vd = getVideos()
+  for (const k of usedVideos()) if (vd[k]) out[k] = vd[k]
   return out
 }
 
@@ -204,6 +207,7 @@ export async function openEpisode (id) {
     stop()
     clearAll()
     clearImages()
+    clearVideos()
     for (const k in savedBlobs) delete savedBlobs[k]
     applySettings(rescue ? { ...rescue.settings, tracks: ep.settings?.tracks } : ep.settings)
     setEvents(rescue ? rescue.perf : ep.perf)
@@ -212,6 +216,7 @@ export async function openEpisode (id) {
     const blobs = await blobsOf(ep)
     for (const k in blobs) {
       if (isImage(blobs[k].blob)) registerImage(blobs[k].blob, blobs[k].name, k)
+      else if ((S.media || []).some(m => m.kind === 'video' && m.file === k)) registerVideo(blobs[k].blob, blobs[k].name, k) // видео в кадъра (видео файл може да е и звук в пътечка)
       else registerFile(blobs[k].blob, blobs[k].name, k)
       savedBlobs[k] = blobs[k].blob
     }
@@ -231,7 +236,8 @@ export async function openEpisode (id) {
     localStorage.setItem(LAST, id)
     if (rescue) setTimeout(saveEpisode, 100)
     return true
-  } catch {
+  } catch (e) {
+    console.warn('openEpisode', e)
     return false
   } finally {
     setTimeout(() => { suspend = false }, 50)
@@ -295,9 +301,11 @@ export async function newEpisode (tplId, fields = {}) {
   suspend = true
   stop()
   clearAll()
-  clearImages()
+  // визията на куклите остава — и лицата на куклите от снимка с нея
+  clearImages(lookImages([S.host, S.guest, ...S.more.map(m => m?.look)]))
+  clearVideos()
   for (const k in savedBlobs) delete savedBlobs[k]
-  const keep = { host: S.host, guest: S.guest, channel: S.channel, wall: S.wall, fmt: S.fmt, grain: S.grain, scan: S.scan }
+  const keep = { host: S.host, guest: S.guest, more: S.more, channel: S.channel, wall: S.wall, fmt: S.fmt, grain: S.grain, scan: S.scan }
   const base = JSON.parse(JSON.stringify(DEFAULTS))
   const merged = { ...base, ...keep, ...tpl.settings, mix: { ...base.mix } }
   for (const ch in tpl.settings.mix || {}) merged.mix[ch] = { ...base.mix[ch], ...tpl.settings.mix[ch] }

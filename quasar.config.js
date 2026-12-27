@@ -71,7 +71,7 @@ export default defineConfig((/* ctx */) => {
         dark: true
       },
       lang: 'bg',
-      plugins: ['Notify']
+      plugins: ['Notify', 'Dialog']
     },
 
     animations: []

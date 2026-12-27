@@ -52,7 +52,7 @@ describe('MIDI', () => {
 })
 
 describe('геймпад', () => {
-  const L = { host: { x: 100, y: 100 }, guest: { x: 300, y: 100 } }
+  const L = { host: { x: 100, y: 100 }, guest: { x: 300, y: 100 }, pos: { host: { x: 100, y: 100, vis: 1 }, guest: { x: 300, y: 100, vis: 1 } } }
   let pad
   beforeEach(() => {
     pad = { buttons: Array.from({ length: 16 }, () => ({ pressed: false })), axes: [0, 0] }

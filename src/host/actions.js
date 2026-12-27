@@ -1,9 +1,10 @@
 // Всички действия на кукловода на едно място — клавиши, бутони, MIDI и геймпад викат act().
-import { S, ui, isDuo } from './settings.js'
+import { S, ui, rt, visibleCast, CHANNELS, PUPPET_IDS } from './settings.js'
 import { togglePlay, seek, position } from './mixer.js'
 import { perform, toggleTake, undo, redo } from './performance.js'
 import * as C from './clips.js'
 import { zoomIn, zoomOut, fit } from './viewport.js'
+import { hideElement, removeMediaUndo } from './elements.js'
 
 export const EXP_ORDER = ['calm', 'smile', 'surp', 'angry']
 export const GAZE_ORDER = ['auto', 'camera', 'partner']
@@ -24,6 +25,7 @@ export const ACTIONS = [
   { id: 'lower', key: 'L' },
   { id: 'pip', key: 'P' },
   { id: 'take', key: 'R' },
+  { id: 'edit', key: 'E' },
   { id: 'play', key: 'space' },
   { id: 'home', key: 'Home' },
   { id: 'undo', key: 'Ctrl+Z' },
@@ -31,7 +33,8 @@ export const ACTIONS = [
   { id: 'split', key: 'S' },
   { id: 'del', key: 'Delete' },
   { id: 'rdel', key: 'Shift+Delete' },
-  { id: 'nudge', key: ', .' },
+  { id: 'nudgeL', key: ',' },
+  { id: 'nudgeR', key: '.' },
   { id: 'zoomIn', key: '+' },
   { id: 'zoomOut', key: '−' },
   { id: 'zoomFit', key: '0' }
@@ -47,24 +50,29 @@ export function splitHere () {
 }
 
 /** Има ли какво да се раздели на позицията (за бутона ✂). */
-export const canSplit = p => ['music', 'narr', 'intv'].some(ch => S.tracks[ch].some(c => p > c.start + C.MIN && p < C.end(c) - C.MIN))
+export const canSplit = p => CHANNELS.some(ch => S.tracks[ch].some(c => p > c.start + C.MIN && p < C.end(c) - C.MIN))
 
+/** Избира куклата, която управляваш (само ако е в кадъра). */
 export function setPuppet (p) {
-  if (p === 'guest' && !isDuo()) return
+  if (!visibleCast().some(c => c.id === p)) return
   ui.puppet = p
 }
+
+/** Активната кукла — ако избраната не е в кадъра, водещият. */
+export const activePuppet = () => (visibleCast().some(c => c.id === ui.puppet) ? ui.puppet : 'host')
 
 export function act (name) {
   if (!name) return
   if (name.startsWith('exp:')) {
-    // гостът не се вижда → изражението отива на водещия
-    const who = ui.puppet === 'guest' && isDuo() ? 'guest' : 'host'
-    perform('exp', name.slice(4), who)
+    // избраната кукла не се вижда → изражението отива на водещия
+    perform('exp', name.slice(4), activePuppet())
   } else if (name.startsWith('gaze:')) {
     const v = name.slice(5)
     perform('gaze', v === 'cycle' ? GAZE_ORDER[(GAZE_ORDER.indexOf(ui.gaze) + 1) % GAZE_ORDER.length] : v)
   } else if (name === 'puppet') {
-    setPuppet(ui.puppet === 'host' ? 'guest' : 'host')
+    // Q — следващата кукла в кадъра
+    const ids = visibleCast().map(c => c.id)
+    ui.puppet = ids[(ids.indexOf(activePuppet()) + 1) % ids.length]
   } else if (name === 'hb') {
     perform('hb', !ui.hb)
   } else if (name === 'lower') {
@@ -72,7 +80,14 @@ export function act (name) {
   } else if (name === 'pip') {
     perform('pip', !ui.pip)
   } else if (name === 'take') {
-    toggleTake()
+    if (ui.mode === 'live') rt.liveRec?.()
+    else toggleTake()
+  } else if (name === 'edit') {
+    ui.edit = !ui.edit
+    if (!ui.edit) ui.elSel = ''
+  } else if (ui.mode === 'live' && ['play', 'home', 'back', 'fwd'].includes(name)) {
+    // на живо няма лента: интервалът е пауза/продължи на записа
+    if (name === 'play' && ui.live.rec) rt.livePause?.()
   } else if (name === 'play') {
     if (!ui.recording && !ui.countdown) togglePlay()
   } else if (name === 'home') {
@@ -81,6 +96,11 @@ export function act (name) {
     if (!ui.recording) undo()
   } else if (name === 'redo') {
     if (!ui.recording) redo()
+  } else if (ui.edit && ui.elSel && (name === 'del' || name === 'rdel')) {
+    // в редактора на кадъра Delete скрива избрания елемент (снимка/видео — маха)
+    if (ui.elSel.startsWith('media:')) removeMediaUndo(ui.elSel.slice(6))
+    else hideElement(ui.elSel)
+    ui.elSel = ''
   } else if (name === 'split' || name === 'del' || name === 'rdel' || name === 'nudgeL' || name === 'nudgeR') {
     if (ui.recording || ui.countdown || ui.take) return
     if (name === 'split') splitHere()
@@ -102,8 +122,7 @@ export function act (name) {
 
 // лентата в началото на епизода следва настройката
 export function resetLive () {
-  ui.exp.host = 'calm'
-  ui.exp.guest = 'calm'
+  for (const id of PUPPET_IDS) ui.exp[id] = 'calm'
   ui.gaze = 'auto'
   ui.hb = false
   ui.lower = S.lower

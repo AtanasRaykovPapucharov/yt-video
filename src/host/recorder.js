@@ -23,14 +23,15 @@ const MIME_ORDER = [
   'video/webm;codecs=vp8,opus',
   'video/webm'
 ]
-const pickMime = () => MIME_ORDER.find(m => MediaRecorder.isTypeSupported(m)) || ''
+export const pickMime = () => MIME_ORDER.find(m => MediaRecorder.isTypeSupported(m)) || ''
 
 export const canRecord = () => typeof window !== 'undefined' && !!window.MediaRecorder && !!HTMLCanvasElement.prototype.captureStream
 
-onEnded(() => { if (ui.recording && followsTransport) setTimeout(stopRecording, 700) })
+onEnded(() => { if (ui.recording && followsTransport && !ui.live.rec) setTimeout(stopRecording, 700) })
 
 /** 3-2-1 и запис. Повторно натискане по време на броенето го отменя. */
 export function startExport () {
+  if (ui.mode === 'live') { rt.liveRec?.(); return } // на живо бутонът „Запис“ записва направо (live.js)
   if (ui.countdown) { clearInterval(cdTimer); ui.countdown = 0; return }
   if (ui.recording) { stopRecording(); return }
   if (!canRecord()) {
@@ -81,7 +82,7 @@ function begin () {
 }
 
 export function stopRecording () {
-  if (!ui.recording) return
+  if (!ui.recording || ui.live.rec) return
   ui.recording = false
   clearInterval(timer)
   if (rec && rec.state !== 'inactive') rec.stop()
@@ -89,16 +90,19 @@ export function stopRecording () {
 }
 
 function finish () {
-  outBlob = new Blob(chunks, { type: (rec.mimeType || 'video/webm').split(';')[0] })
+  showOutput(new Blob(chunks, { type: (rec.mimeType || 'video/webm').split(';')[0] }), (performance.now() - rt.recStart) / 1000, isDemo(), hiddenDuring)
+}
+
+/** Готовото видео → прозорецът „Видеото е готово“ (изнасяне и запис на живо). */
+export function showOutput (blob, secs, silent = false, hidden = false) {
+  outBlob = blob
+  ui.outExt = (blob.type || '').includes('mp4') ? 'mp4' : 'webm'
   if (ui.outUrl) URL.revokeObjectURL(ui.outUrl)
   ui.outUrl = URL.createObjectURL(outBlob)
   const { W, H } = getSize()
-  const secs = (performance.now() - rt.recStart) / 1000
   ui.outInfo = `${ui.outExt.toUpperCase()} · ${fmtDur(secs)} · ${(outBlob.size / 1048576).toFixed(1)} MB · ${W}×${H}` +
-    (S.fmt === 'v' ? ' (Shorts)' : '') + (isDemo() ? ' · ' + t('export.silent') : '')
-  ui.status = hiddenDuring
-    ? t('status.hiddenTab')
-    : ''
+    (S.fmt === 'v' ? ' (Shorts)' : '') + (silent ? ' · ' + t('export.silent') : '')
+  ui.status = hidden ? t('status.hiddenTab') : ''
 }
 
 export function downloadName (ext) {

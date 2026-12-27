@@ -30,3 +30,4 @@ yarn-error.log*
 # тестове
 test-results/
 playwright-report/
+harness/

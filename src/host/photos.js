@@ -107,11 +107,22 @@ function toXerox (src) {
 export function usedImages () {
   const s = new Set(S.photos.filter(Boolean))
   if (S.pipPhoto) s.add(S.pipPhoto)
+  // кукли от снимка и снимки в кадъра
+  for (const look of [S.host, S.guest, ...S.more.map(m => m?.look)]) if (look?.photo?.img) s.add(look.photo.img)
+  for (const m of S.media || []) if (m.kind === 'image') s.add(m.file)
   return s
 }
 
-/** Нов/отворен епизод. */
-export function clearImages () {
-  for (const k of Object.keys(images)) { URL.revokeObjectURL(images[k].url); delete images[k] }
+/** Нов/отворен епизод. keep — id-та на снимки, които остават (напр. лицето на кукла от снимка). */
+export function clearImages (keep = new Set()) {
+  for (const k of Object.keys(images)) {
+    if (keep.has(k)) continue
+    URL.revokeObjectURL(images[k].url); delete images[k]
+  }
   ui.imgVer++
+}
+
+/** Снимките на куклите от снимка (минават в новия епизод заедно с визията). */
+export function lookImages (looks) {
+  return new Set(looks.map(l => l?.photo?.img).filter(Boolean))
 }

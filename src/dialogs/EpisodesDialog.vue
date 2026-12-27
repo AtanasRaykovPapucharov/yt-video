@@ -60,7 +60,7 @@ import { ref, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ui } from '@/host/settings.js'
 import { listEpisodes, openEpisode, deleteEpisode, renameEpisode, saveEpisode, newEpisode } from '@/host/episodes.js'
-import { chName } from '@/host/mixer.js'
+import { chName, CHANNELS } from '@/host/mixer.js'
 import { fmtDur } from '@/host/util.js'
 
 const { t, locale } = useI18n()
@@ -104,7 +104,18 @@ async function doDelete () {
 }
 
 const whereIcon = w => ({ both: 'cloud_done', cloud: 'cloud', local: 'computer' })[w] || 'computer'
-const tracks = ep => Object.keys(ep.files || {}).map(k => chName(k).toLowerCase()).join(', ') || t('eps.noAudio')
+const PIC = /\.(jpe?g|png|webp|gif|avif|heic)$/i
+/** Кои пътечки имат клипове (стар епизод: ключовете на файловете са пътечки) + колко снимки. */
+function tracks (ep) {
+  const names = Object.values(ep.files || {}), pics = names.filter(n => PIC.test(n)).length
+  const tr = ep.settings?.tracks
+  const chs = tr ? CHANNELS.filter(c => tr[c]?.length) : Object.keys(ep.files || {}).filter(k => CHANNELS.includes(k))
+  const parts = []
+  if (chs.length) parts.push(chs.map(c => chName(c).toLowerCase()).join(', '))
+  else if (names.length > pics) parts.push(t('eps.files', names.length - pics)) // само в облака: няма данни за пътечките
+  if (pics) parts.push(t('eps.photos', pics))
+  return parts.join(' · ') || t('eps.noAudio')
+}
 function when (ts) {
   const d = new Date(ts), now = new Date(), loc = locale.value === 'en' ? 'en-GB' : 'bg-BG'
   const time = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' })

@@ -27,7 +27,7 @@
           <q-item v-if="clips.length > 1" clickable v-close-popup :disable="busy" @click="C.pack(id)">
             <q-item-section avatar><q-icon name="view_week" /></q-item-section><q-item-section>{{ t('lane.pack') }}</q-item-section>
           </q-item>
-          <q-item v-if="voice" clickable v-close-popup :disable="busy" @click="useMic(id)"><q-item-section avatar><q-icon name="mic" /></q-item-section><q-item-section>{{ t('lane.liveMic') }}</q-item-section></q-item>
+          <q-item v-if="voice" clickable v-close-popup :disable="busy" @click="goLive(id)"><q-item-section avatar><q-icon name="mic" /></q-item-section><q-item-section>{{ t('lane.liveMic') }}</q-item-section></q-item>
           <q-item v-if="voice" clickable v-close-popup :disable="!active || !!ui.calibrating" @click="calibrate(id)">
             <q-item-section avatar><q-icon name="auto_fix_high" /></q-item-section>
             <q-item-section>
@@ -148,9 +148,12 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import { S, ui, CHANNELS } from '@/host/settings.js'
-import { addFiles, useMic, clearChannel, calibrate, getWave, getFiles, chName, position, syncUi } from '@/host/mixer.js'
+import { goLive } from '@/host/live.js'
+import { addFiles, clearChannel, calibrate, getWave, getFiles, chName, position, syncUi } from '@/host/mixer.js'
 import * as C from '@/host/clips.js'
 import { checkpoint } from '@/host/history.js'
+import { fillPosters, isImage } from '@/host/photos.js'
+import { Notify } from 'quasar'
 import { setMeter } from '@/host/renderer.js'
 import { useI18n } from 'vue-i18n'
 
@@ -207,7 +210,10 @@ function onDrop (e) {
   ui.dragging = false
   if (busy.value) return
   const list = [...(e.dataTransfer?.files || [])]
-  if (list.length) addFiles(props.id, list, timeAt(e.clientX))
+  // снимките отиват на плакатите отзад (като при пускане върху сцената), звукът — в пътечката
+  const pics = list.filter(isImage), audio = list.filter(f => !isImage(f))
+  if (pics.length) fillPosters(pics, S.fmt === 'v' ? 4 : 5).then(n => n && Notify.create({ message: t('photos.dropped', n), color: 'grey-9', position: 'top' }))
+  if (audio.length) addFiles(props.id, audio, timeAt(e.clientX))
 }
 function bodyDown (e) {
   ui.sel = ''

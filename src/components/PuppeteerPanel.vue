@@ -10,14 +10,19 @@
           @click="setPuppet(p.id)"
         >
           <span class="sw" :style="{ background: p.look.cloth, borderColor: p.look.acc }">
-            <ExprFace :exp="ui.exp[p.id]" :size="30" :skin="p.look.skin" />
+            <PuppetThumb :look="p.look" :exp="ui.exp[p.id]" :size="40" />
           </span>
           <span class="who-txt">
             <b>{{ p.label }}</b>
-            <small>{{ p.disabled ? t('pp.onlyInterview') : t('exp.' + ui.exp[p.id]) }}</small>
+            <small>{{ p.disabled ? t(ui.mode === 'live' ? 'pp.whenMic' : 'pp.whenVoice') : t('exp.' + ui.exp[p.id]) }}</small>
           </span>
         </button>
+        <button v-if="puppetsList.length < 4" type="button" class="who-btn add" @click="openGallery('new')">
+          <q-icon name="person_add" size="22px" />
+          <span class="who-txt"><b>{{ t('pp.addPuppet') }}</b><small>{{ t('pp.addPuppetHint') }}</small></span>
+        </button>
       </div>
+      <q-btn flat dense no-caps size="sm" color="secondary" icon="theater_comedy" class="q-mt-xs" :label="t('pp.changeLook', { who: labelOf(activePuppet()) })" @click="openGallery(activePuppet())" />
     </section>
 
     <!-- изражения -->
@@ -67,7 +72,7 @@
         v-model="S.scene" :options="sceneOpts" spread no-caps unelevated dense
         color="grey-10" text-color="grey-4" toggle-color="secondary" toggle-text-color="dark"
       />
-      <div class="muted small q-mt-xs">{{ t('pp.shotHint') }}</div>
+      <div class="muted small q-mt-xs">{{ t(ui.mode === 'live' ? 'pp.shotHintLive' : 'pp.shotHint') }}</div>
 
       <!-- водещият в ъгъла -->
       <q-btn class="full-width big q-mt-md" no-caps unelevated :color="ui.pip ? 'primary' : 'grey-10'" :text-color="ui.pip ? 'dark' : 'grey-3'" :aria-pressed="ui.pip ? 'true' : 'false'" @click="act('pip')">
@@ -117,21 +122,23 @@
 
 <script setup>
 import { computed } from 'vue'
+import PuppetThumb from '@/components/PuppetThumb.vue'
 import ExprFace from '@/components/ExprFace.vue'
-import { S, P, ui, isDuo } from '@/host/settings.js'
-import { act, setPuppet, EXP_ORDER, GAZE_ORDER } from '@/host/actions.js'
+import { S, P, ui, cast, visibleCast } from '@/host/settings.js'
+import { act, setPuppet, activePuppet, EXP_ORDER, GAZE_ORDER } from '@/host/actions.js'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const CORNERS = ['tl', 'tr', 'bl', 'br']
 
-const duo = computed(() => isDuo())
-const puppetsList = computed(() => [
-  { id: 'host', label: t('track.hostCap'), look: S.host, disabled: false },
-  { id: 'guest', label: t('track.guestCap'), look: S.guest, disabled: !duo.value }
-])
-const activeWho = computed(() => (ui.puppet === 'guest' && duo.value ? 'guest' : 'host'))
-const activeLabel = computed(() => t(activeWho.value === 'guest' ? 'track.guest' : 'track.host'))
+const labelOf = id => (id === 'host' ? t('track.hostCap') : id === 'guest' ? t('track.guestCap') : t('pp.puppetN', { n: id.slice(1) }))
+const puppetsList = computed(() => {
+  const vis = new Set(visibleCast().map(c => c.id))
+  return cast().map(c => ({ id: c.id, label: labelOf(c.id), look: c.look, disabled: !vis.has(c.id) }))
+})
+const activeWho = computed(() => activePuppet())
+const activeLabel = computed(() => labelOf(activeWho.value).toLowerCase())
+const openGallery = target => { ui.gallery = { open: true, target } }
 const currentExp = computed(() => ui.exp[activeWho.value])
 const hbOn = computed(() => ui.hb)
 const gazeOpts = computed(() => GAZE_ORDER.map(v => ({ label: t('gaze.' + v), value: v })))
@@ -167,7 +174,7 @@ section { padding: 12px 0; border-bottom: 1px solid var(--line); &:last-child { 
   &.on { border-color: var(--paper); background: #2a2622; }
   &:disabled { opacity: .45; cursor: not-allowed; }
 }
-.sw { width: 38px; height: 38px; border-radius: 50%; border: 3px solid; display: grid; place-items: center; color: #111; flex: none; }
+.sw { width: 44px; height: 44px; border-radius: 50%; border: 3px solid; display: grid; place-items: center; color: #111; flex: none; overflow: hidden; }
 .who-txt { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; small { color: var(--mute); font-size: 12px; } }
 .pad { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pad-btn {

@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { vi, beforeEach } from 'vitest'
 import { config } from '@vue/test-utils'
 import { createApp } from 'vue'
-import { Quasar, Notify } from 'quasar'
+import { Quasar, Notify, Dialog } from 'quasar'
 import { i18n, setLocale } from '@/i18n/index.js'
 
 /* ---------- Web Audio ---------- */
@@ -53,13 +53,15 @@ if (!Blob.prototype.arrayBuffer) Blob.prototype.arrayBuffer = function () { retu
 
 /* ---------- разни ---------- */
 globalThis.ResizeObserver = globalThis.ResizeObserver || class { observe () {} unobserve () {} disconnect () {} }
+// Quasar анимира някои преходи с Web Animations
+if (!Element.prototype.animate) Element.prototype.animate = function () { return { cancel () {}, finish () {}, onfinish: null, finished: Promise.resolve() } }
 HTMLCanvasElement.prototype.getContext = function () { return null } // компонентите без сцена не рисуват
 
 /* ---------- Quasar плъгините (Notify) — и за модули без компонент ---------- */
-createApp({}).use(Quasar, { plugins: { Notify } })
+createApp({}).use(Quasar, { plugins: { Notify, Dialog } })
 
 /* ---------- Vue Test Utils: Quasar + i18n във всеки mount ---------- */
-config.global.plugins = [[Quasar, { plugins: { Notify }, config: { dark: true } }], i18n]
+config.global.plugins = [[Quasar, { plugins: { Notify, Dialog }, config: { dark: true } }], i18n]
 
 beforeEach(() => {
   setLocale('bg')

@@ -30,6 +30,18 @@
           </button>
         </div>
 
+        <!-- как ще записваш: от записи (монтаж) или на живо с микрофон -->
+        <div class="lbl">{{ t('welcome.how') }}</div>
+        <div class="tpls modes" role="radiogroup" :aria-label="t('welcome.how')">
+          <button
+            v-for="m in modes" :key="m.id" type="button" class="tpl mode" :class="{ on: mode === m.id }"
+            role="radio" :aria-checked="mode === m.id ? 'true' : 'false'" @click="mode = m.id"
+          >
+            <q-icon :name="m.icon" size="24px" />
+            <span class="mode-txt"><b class="display">{{ t('mode.' + m.id) }}</b><span>{{ t('welcome.mode.' + m.id) }}</span></span>
+          </button>
+        </div>
+
         <div class="row q-col-gutter-sm q-mt-md">
           <div class="col-12">
             <q-input v-model="f.name" filled dense dark :label="t('layout.episodeName')" :placeholder="t(`tpl.${tpl}.title`)" maxlength="60" />
@@ -60,6 +72,7 @@ import { ref, reactive, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { S, P, ui } from '@/host/settings.js'
 import { TEMPLATES, newEpisode } from '@/host/episodes.js'
+import { setMode } from '@/host/live.js'
 import { useI18n } from 'vue-i18n'
 import { LOCALES, setLocale } from '@/i18n/index.js'
 
@@ -67,12 +80,15 @@ const $q = useQuasar()
 const { t, locale } = useI18n()
 const langs = LOCALES.map(l => ({ label: l.label, value: l.value }))
 const tpl = ref('narr')
+const mode = ref(ui.mode)
+const modes = [{ id: 'build', icon: 'view_timeline' }, { id: 'live', icon: 'sensors' }]
 const f = reactive({ name: '', band: '', info: '', guestName: '', guestRole: '' })
 
 // при отваряне: предложи текущите имена
 watch(() => ui.dlg.welcome, open => {
   if (!open) return
   Object.assign(f, { name: '', band: S.band, info: S.info, guestName: S.guestName, guestRole: S.guestRole })
+  mode.value = ui.mode
 })
 
 function create () {
@@ -80,6 +96,7 @@ function create () {
   if (tpl.value !== 'blank') Object.assign(fields, { band: f.band, info: f.info })
   if (tpl.value === 'intv') Object.assign(fields, { guestName: f.guestName, guestRole: f.guestRole })
   newEpisode(tpl.value, fields)
+  setMode(mode.value)
   ui.dlg.welcome = false
 }
 
@@ -95,6 +112,12 @@ function explore () { newEpisode('blank', { name: t('welcome.trial') }); ui.dlg.
   span { flex: 1; line-height: 1.3; } small { font-size: 13px; }
 }
 .tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.lbl { font-size: 13px; color: var(--mute); margin: 16px 0 8px; }
+.modes { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.tpl.mode {
+  flex-direction: row; align-items: center; gap: 12px; min-height: 0; padding: 12px 14px;
+  .mode-txt { display: flex; flex-direction: column; gap: 2px; }
+}
 .tpl {
   display: flex;
   flex-direction: column;

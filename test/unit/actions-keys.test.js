@@ -14,6 +14,7 @@ const { act, setPuppet, ACTIONS } = await import('@/host/actions.js')
 const { installKeys } = await import('@/host/keys.js')
 const { ui, S } = await import('@/host/settings.js')
 const perf = await import('@/host/performance.js')
+const C = await import('@/host/clips.js')
 
 let removeKeys
 beforeEach(() => {
@@ -107,5 +108,46 @@ describe('клавиши', () => {
     key('Escape'); expect(ui.settings).toBe(false)
     key('Slash', { key: '?', shiftKey: true }); expect(ui.dlg.help).toBe(true)
     ui.dlg.help = false
+  })
+
+  it('S, Delete, , и .: монтаж с клавиатурата; Shift + , . — с 1 сек само за това натискане', () => {
+    S.tracks.narr = []
+    C.fileDur.f = 60
+    const c = C.addClip('narr', 'f', 20, 2)
+    ui.sel = c.id
+    key('Period'); expect(S.tracks.narr[0].start).toBe(2.1)
+    key('Comma', { shiftKey: true }); expect(S.tracks.narr[0].start).toBe(1.1)
+    act('nudgeR')                                 // от MIDI/геймпад — винаги 0,1 сек
+    expect(S.tracks.narr[0].start).toBe(1.2)
+    key('KeyS')                                   // позицията е 10 → разделя избрания клип
+    expect(S.tracks.narr.map(x => x.start)).toEqual([1.2, 10])
+    key('Delete')
+    expect(S.tracks.narr).toHaveLength(1)
+    S.tracks.narr = []
+  })
+
+  it('всяко действие в списъка (и за MIDI) прави нещо', () => {
+    // помощта и MIDI ползват ACTIONS — там не бива да има „действие“, което не прави нищо
+    S.tracks.narr = []
+    C.fileDur.f = 60
+    const snap = () => JSON.stringify([ui, S.tracks, perf.getEvents(), calls])
+    for (const a of ACTIONS) {
+      S.scene = 'duo'
+      const c = C.addClip('narr', 'f', 20, 2)
+      ui.sel = c.id
+      // начално състояние, различно от това, което действието задава
+      const other = all => all.find(x => !a.id.endsWith(':' + x)) // не това, което действието задава
+      const e = other(['calm', 'angry'])
+      ui.exp = { host: e, guest: e }
+      ui.gaze = other(['cam', 'auto'])
+      ui.tl = { from: 5, len: 10, fit: false }
+      if (a.id === 'undo' || a.id === 'redo') C.nudge(c.id, 0.1)
+      if (a.id === 'redo') act('undo')
+      const before = snap()
+      act(a.id)
+      expect(snap(), a.id).not.toBe(before)
+      S.tracks.narr = []
+      Object.assign(ui, { take: false, settings: false, dlg: { ...ui.dlg, help: false } })
+    }
   })
 })

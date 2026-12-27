@@ -8,7 +8,7 @@
 // Клиповете (къде са, кой откъс) са в S.tracks — виж clips.js. Тук е звукът.
 import { watch } from 'vue'
 import { Notify } from 'quasar'
-import { S, ui, emptyCh, CHANNELS } from './settings.js'
+import { S, ui, emptyCh, CHANNELS, VOICES } from './settings.js'
 import { clamp, fmtDur } from './util.js'
 import { t } from '@/i18n/index.js'
 import * as C from './clips.js'
@@ -59,7 +59,12 @@ const SILENT = { rms: 0, ratio: 0, bass: 0 }
 /** rms — сила; ratio — дял на високите (широка/тясна уста); bass — бас 40–160 Hz (ритъм). */
 export function analyse (id) {
   if (!actx || ui.ch[id].kind === 'none') return SILENT
-  const c = ch[id]
+  return analyseNode(ch[id])
+}
+
+/** Анализ на звук: c — { an, td, fd } (пътечка или микрофон на живо). */
+export function analyseNode (c) {
+  if (!actx) return SILENT
   c.an.getFloatTimeDomainData(c.td)
   let s = 0
   for (let i = 0; i < c.td.length; i++) s += c.td[i] * c.td[i]
@@ -83,8 +88,8 @@ export function applyMix (speaking) {
   duck += (target - duck) * (target < duck ? 0.25 : 0.04) // бързо надолу, бавно нагоре
   const v = id => (S.mix[id].mute ? 0 : S.mix[id].vol)
   ch.music.gain.gain.value = v('music') * duck
-  ch.narr.gain.gain.value = v('narr')
-  ch.intv.gain.gain.value = v('intv')
+  // на живо гласовете идват от микрофоните — клиповете в пътечките мълчат
+  for (const id of VOICES) ch[id].gain.gain.value = ui.mode === 'live' ? 0 : v(id)
 }
 
 /* ---------- файлове ---------- */
@@ -143,21 +148,28 @@ export function registerFile (blob, name = blob?.name || 'audio', id, track) {
   delete waves[file]
   delete C.fileDur[file]
   ready[file] = new Promise(res => { resolvers[file] = res })
-  let failed = 0
-  const fail = () => {
-    if (++failed < 2) return
+  let failed = 0, gaveUp = false
+  const giveUp = () => {
+    if (gaveUp) return
+    gaveUp = true
     resolvers[file]?.(0)
     if (C.usedFiles().has(file)) {
       Notify.create({ message: t('note.cantPlay', { track: chName(track || 'narr'), name }), caption: t('note.tryMp3'), color: 'negative', position: 'top' })
       C.dropFile(file)
     }
   }
+  const fail = () => { if (++failed >= 2) giveUp() }
   const probe = new Audio()
   probe.preload = 'metadata'
   probe.onloadedmetadata = () => setDur(file, probe.duration)
   probe.onerror = fail
   probe.src = files[file].url
-  waveReady[file] = buildWave(file, blob).then(ok => { if (!ok) fail() })
+  waveReady[file] = buildWave(file, blob).then(ok => {
+    if (ok) return
+    fail()
+    // декодирането не стана; ако и метаданните не дойдат скоро — няма да дойдат (иначе добавянето би чакало вечно)
+    setTimeout(() => { if (!C.fileDur[file]) giveUp() }, 4000)
+  })
   return file
 }
 
@@ -191,6 +203,11 @@ export async function addFiles (id, list, at, { autoCalibrate = true } = {}) {
   stopMic(id)
   const reg = ok.map(f => registerFile(f, f.name || 'audio', undefined, id))
   const durs = await Promise.all(reg.map(f => ready[f]))
+  // файл, който браузърът не може да прочете (повреден или непознат формат) — казваме го, не мълчим
+  durs.forEach((d, i) => {
+    if (d) return
+    Notify.create({ message: t('note.cantPlay', { track: chName(id), name: ok[i].name || 'audio' }), caption: t('note.tryMp3'), color: 'negative', position: 'top' })
+  })
   if (!durs.some(Boolean)) return []
   checkpoint()
   let pos = at
@@ -271,7 +288,7 @@ export function syncUi () {
 
 /* ---------- калибриране на устните ---------- */
 
-function lipFrom (vals) {
+export function lipFrom (vals) {
   const a = Float32Array.from(vals).sort()
   if (a.length < 20) return null
   const q = p => a[Math.min(a.length - 1, Math.floor(a.length * p))]

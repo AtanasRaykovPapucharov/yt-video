@@ -80,6 +80,7 @@ import { S, P, ui } from '@/host/settings.js'
 import { loadFile } from '@/host/mixer.js'
 import { startExport } from '@/host/recorder.js'
 import { initApp } from '@/host/app.js'
+import { setMode } from '@/host/live.js'
 import { newEpisode } from '@/host/episodes.js'
 import { useI18n } from 'vue-i18n'
 import { LOCALES, setLocale } from '@/i18n/index.js'
@@ -106,6 +107,7 @@ function onFile (e) {
 }
 
 onMounted(async () => {
+  setMode('build') // бързият клип е от запис (файл), не на живо
   const restored = await initApp()
   if (!restored) { await newEpisode('narr', { name: t('quick.title') }); S.fmt = 'v' }
   P.welcomed = true

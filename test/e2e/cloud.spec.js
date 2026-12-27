@@ -17,8 +17,14 @@ async function signIn (page) {
   await page.keyboard.press('Escape')
 }
 
+// контекстите, отворени в теста, се затварят след него — иначе сцените им рисуват и бавят следващите тестове
+const opened = []
+test.afterEach(async () => { for (const c of opened.splice(0)) await c.close().catch(() => {}) })
+const newPage = async browser => { const c = await browser.newContext({ viewport: { width: 1440, height: 900 } }); opened.push(c); return c.newPage() }
+
 test('два браузъра, един профил', async ({ browser }) => {
-  const A = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  test.setTimeout(150_000) // два браузъра със сцени наведнъж — бавно на машина без GPU
+  const A = await newPage(browser)
   await startEpisode(A, 'Интервю', 'Облачен')
   const ins = A.locator('.lanes input[type=file]')
   await ins.nth(0).setInputFiles(file('muzika.wav', 4, 110))
@@ -45,7 +51,7 @@ test('два браузъра, един профил', async ({ browser }) => {
   expect(Object.values(st.rows[0].settings.tracks).flat()).toHaveLength(3)
 
   // второ устройство
-  const B = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  const B = await newPage(browser)
   await B.goto('/')
   await B.getByRole('button', { name: 'Само разгледай' }).click()
   await signIn(B)

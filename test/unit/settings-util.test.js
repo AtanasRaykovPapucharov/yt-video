@@ -18,6 +18,14 @@ describe('merge — пази типовете', () => {
     expect(m.lip.narr).toEqual({ gain: 2, gate: DEFAULTS.lip.narr.gate })
     expect(m.lip.intv).toEqual(DEFAULTS.lip.intv)
   })
+  it('регресия: визията на водещия и госта пази вида глава, тялото и снимката', () => {
+    const photo = { img: 'i1', cx: 10, cy: 20, rx: 5, ry: 6, rot: 0, eyes: [[1, 2], [3, 4]], mouth: [5, 6, 7] }
+    const m = merge(DEFAULTS, { host: { head: 'dog', body: 'tee', hair: '#6b4226', paint: 'none' }, guest: { head: 'photo', photo, beard: true } })
+    expect(m.host).toMatchObject({ head: 'dog', body: 'tee', hair: '#6b4226' })
+    expect(m.guest).toMatchObject({ head: 'photo', beard: true, photo })
+    expect(merge(DEFAULTS, {}).host.photo).toBe(null)
+    expect(merge(DEFAULTS, { host: { hair: 'кафяво' } }).host.hair).toBe(DEFAULTS.host.hair)
+  })
   it('масиви и празни обекти (запазени визии, MIDI)', () => {
     expect(merge({ a: [], b: {} }, { a: [1], b: { 'note:1': 'hb' } })).toEqual({ a: [1], b: { 'note:1': 'hb' } })
     expect(merge({ a: [] }, { a: 'x' })).toEqual({ a: [] })

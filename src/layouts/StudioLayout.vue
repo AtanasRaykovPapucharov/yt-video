@@ -27,9 +27,17 @@
 
         <!-- център: епизоди, нов, миниатюра -->
         <div class="center gt-xs">
-          <q-btn flat no-caps icon="folder_open" :label="wide ? t('layout.episodes') : ''" :aria-label="t('layout.episodes')" :disable="busy" @click="ui.dlg.episodes = true" />
-          <q-btn flat no-caps icon="add" :label="wide ? t('layout.new') : ''" :aria-label="t('layout.newEpisode')" :disable="busy" @click="ui.dlg.welcome = true" />
-          <q-btn flat no-caps icon="image" :label="wide ? t('layout.thumbnail') : ''" :aria-label="t('layout.thumbnailLong')" @click="ui.dlg.thumb = true" />
+          <q-btn-toggle
+            :model-value="ui.mode" :options="modes" dense no-caps unelevated class="mode q-mr-sm"
+            color="grey-10" text-color="grey-4" toggle-color="secondary" toggle-text-color="dark"
+            :disable="busy" :aria-label="t('mode.label')" @update:model-value="setMode"
+          >
+            <template #build><q-tooltip>{{ t('mode.buildTip') }}</q-tooltip></template>
+            <template #live><q-tooltip>{{ t('mode.liveTip') }}</q-tooltip></template>
+          </q-btn-toggle>
+          <q-btn flat no-caps icon="folder_open" :label="roomy ? t('layout.episodes') : ''" :aria-label="t('layout.episodes')" :disable="busy" @click="ui.dlg.episodes = true" />
+          <q-btn flat no-caps icon="add" :label="roomy ? t('layout.new') : ''" :aria-label="t('layout.newEpisode')" :disable="busy" @click="ui.dlg.welcome = true" />
+          <q-btn flat no-caps icon="image" :label="roomy ? t('layout.thumbnail') : ''" :aria-label="t('layout.thumbnailLong')" @click="ui.dlg.thumb = true" />
         </div>
 
         <!-- дясно: език, профил, настройки, помощ, изнасяне -->
@@ -50,6 +58,12 @@
           <q-btn class="lt-sm" flat round dense icon="more_vert" :aria-label="t('layout.more')">
             <q-menu anchor="bottom right" self="top right">
               <q-list style="min-width: 220px">
+                <q-item>
+                  <q-item-section>
+                    <q-btn-toggle :model-value="ui.mode" :options="modesFull" dense no-caps unelevated spread color="grey-10" text-color="grey-4" toggle-color="secondary" toggle-text-color="dark" :disable="busy" @update:model-value="setMode" />
+                  </q-item-section>
+                </q-item>
+                <q-separator />
                 <q-item clickable v-close-popup :disable="busy" @click="ui.dlg.episodes = true"><q-item-section avatar><q-icon name="folder_open" /></q-item-section><q-item-section>{{ t('layout.episodes') }}</q-item-section></q-item>
                 <q-item clickable v-close-popup :disable="busy" @click="ui.dlg.welcome = true"><q-item-section avatar><q-icon name="add" /></q-item-section><q-item-section>{{ t('layout.newEpisode') }}</q-item-section></q-item>
                 <q-item clickable v-close-popup @click="ui.dlg.thumb = true"><q-item-section avatar><q-icon name="image" /></q-item-section><q-item-section>{{ t('layout.thumbnailLong') }}</q-item-section></q-item>
@@ -69,7 +83,7 @@
             unelevated no-caps class="export"
             :color="ui.recording ? 'white' : ui.countdown ? 'grey-8' : 'primary'"
             :text-color="ui.recording ? 'negative' : ui.countdown ? 'white' : 'dark'"
-            :icon="ui.recording ? 'stop' : ui.countdown ? 'close' : 'movie'"
+            :icon="ui.recording ? 'stop' : ui.countdown ? 'close' : ui.mode === 'live' ? 'fiber_manual_record' : 'movie'"
             :label="exportLabel" @click="startExport"
           />
         </div>
@@ -97,6 +111,8 @@
     <HelpDialog />
     <MidiDialog />
     <ExportDialog />
+    <GalleryDialog />
+    <PhotoPuppetDialog />
     <AccountDialog v-if="ui.cloud.enabled" />
   </q-layout>
 </template>
@@ -113,9 +129,12 @@ import ThumbnailDialog from '@/dialogs/ThumbnailDialog.vue'
 import HelpDialog from '@/dialogs/HelpDialog.vue'
 import MidiDialog from '@/dialogs/MidiDialog.vue'
 import ExportDialog from '@/dialogs/ExportDialog.vue'
+import GalleryDialog from '@/dialogs/GalleryDialog.vue'
+import PhotoPuppetDialog from '@/dialogs/PhotoPuppetDialog.vue'
 import AccountDialog from '@/dialogs/AccountDialog.vue'
 import { ui } from '@/host/settings.js'
 import { startExport } from '@/host/recorder.js'
+import { setMode } from '@/host/live.js'
 import { initApp } from '@/host/app.js'
 import { LOCALES, setLocale } from '@/i18n/index.js'
 
@@ -123,6 +142,8 @@ const $q = useQuasar()
 const { t, locale } = useI18n()
 const langs = LOCALES.map(l => ({ label: l.label, value: l.value, attrs: { title: l.name, lang: l.value } }))
 const wide = computed(() => $q.screen.gt.sm)
+// надписи и на „Епизоди / Нов / Миниатюра“ — само ако има място до превключвателя на режима
+const roomy = computed(() => $q.screen.width >= 1380)
 const compact = computed(() => $q.screen.lt.md) // под 1024px: кукловодът е раздел под сцената
 const drawerW = computed(() => Math.min(360, $q.screen.width - 40))
 const busy = computed(() => ui.recording || ui.countdown > 0)
@@ -133,9 +154,16 @@ const savedText = computed(() => {
   if (ui.cloud.user) return ui.cloud.error ? t('cloud.localOnly') : t('cloud.savedCloud')
   return t('layout.saved')
 })
+// режим: монтаж / на живо (на тесен екран — само иконки)
+const modesFull = computed(() => [
+  { value: 'build', icon: 'view_timeline', label: t('mode.build'), slot: 'build' },
+  { value: 'live', icon: 'sensors', label: t('mode.live'), slot: 'live' }
+])
+const modes = computed(() => modesFull.value.map(m => ({ ...m, label: wide.value ? m.label : '', attrs: { 'aria-label': m.label } })))
 const exportLabel = computed(() => {
   if (ui.recording) return t('layout.stop') + ' · ' + ui.recTime
   if (ui.countdown) return t('common.cancel')
+  if (ui.mode === 'live') return $q.screen.gt.xs ? t('live.rec') : t('live.recShort')
   return $q.screen.gt.xs ? t('layout.export') : t('layout.exportShort')
 })
 
@@ -157,6 +185,7 @@ onMounted(async () => {
 .side { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .right { justify-content: flex-end; }
 .center { display: flex; align-items: center; gap: 2px; }
+.mode { border: 1px solid var(--line); border-radius: 6px; :deep(.q-btn) { padding: 0 10px; min-height: 32px; font-weight: 600; } }
 .settings-btn { color: var(--ink); &.on { color: var(--acc); background: #24211e; } }
 .logo {
   width: 34px;

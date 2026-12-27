@@ -52,6 +52,10 @@ test('епизоди: нов, превключване, изтриване', asy
 
   await page.getByRole('button', { name: 'Епизоди' }).click()
   const dlg = page.locator('.q-dialog')
+  // описанието казва кои пътечки имат звук (не вътрешните id-та на файловете)
+  await expect(dlg.locator('.q-item').filter({ hasText: 'Първи' })).toContainText('разказ')
+  await expect(dlg.locator('.q-item').filter({ hasText: 'Втори' })).toContainText('без звук')
+  await expect(dlg).not.toContainText('track.')
   await dlg.locator('.q-item').filter({ hasText: 'Първи' }).click()
   await expect(page.locator('.ep-name')).toHaveText('Първи')
   await expect(page.locator('.clipname')).toHaveText(['a.wav'])

@@ -42,6 +42,9 @@ test('снимки на плакатите: слот, няколко навед�
   await openSection(page, 'Сцена')
   await expect(page.locator('.photos .slots img')).toHaveCount(3)
   await expect(page.locator('.photos .slot.wide img')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Епизоди' }).click()
+  await expect(page.locator('.q-dialog .q-item').filter({ hasText: 'Плакати' })).toContainText('4 снимки')
   errs.check()
 })
 

@@ -84,6 +84,7 @@ async function onShow () {
   o.sub = S.scene === 'duo' ? `${S.guestName} · ${S.guestRole}` : S.info
   o.acc = S.host.acc
   o.side = S.scene === 'duo' || S.fmt === 'v' ? 'bottom' : 'left' // при двама — не покривай лица
+  if (ui.pip && S.fmt !== 'v' && S.scene !== 'duo') o.side = S.pipCorner[1] === 'l' ? 'right' : 'left' // не върху рамката на водещия
   at.value = Math.min(position(), ui.dur)
   await nextTick()
   frame = await cleanFrame()

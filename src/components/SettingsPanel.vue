@@ -6,12 +6,14 @@
 
     <q-expansion-item default-opened icon="face" :label="t('settings.puppets')" group="s">
       <q-tabs v-model="tab" dense no-caps active-color="primary" indicator-color="primary" align="justify" class="q-mx-md">
-        <q-tab name="host" :label="t('track.hostCap')" />
-        <q-tab name="guest" :label="t('track.guestCap')" />
+        <q-tab v-for="c in castTabs" :key="c.id" :name="c.id" :label="c.label" />
       </q-tabs>
       <q-tab-panels v-model="tab" animated class="bg-transparent">
-        <q-tab-panel name="host" class="q-pt-sm"><PuppetLook :look="S.host" /></q-tab-panel>
-        <q-tab-panel name="guest" class="q-pt-sm"><PuppetLook :look="S.guest" /></q-tab-panel>
+        <q-tab-panel v-for="c in castTabs" :key="c.id" :name="c.id" class="q-pt-sm">
+          <q-btn unelevated no-caps color="grey-10" text-color="grey-3" icon="theater_comedy" class="full-width q-mb-sm" :label="t('gallery.open')" @click="ui.gallery = { open: true, target: c.id }" />
+          <PuppetLook :look="c.look" @photo="ui.photoPuppet = { open: true, target: c.id }" />
+          <q-btn v-if="c.removable" flat dense no-caps color="negative" icon="person_remove" class="q-mt-sm" :label="t('pp.removePuppet')" @click="removePuppet(c.id)" />
+        </q-tab-panel>
       </q-tab-panels>
     </q-expansion-item>
     <q-separator />
@@ -30,6 +32,11 @@
         <p v-if="S.bg === 'green'" class="note">{{ t('settings.greenNote') }}</p>
         <PhotoSlots />
       </div>
+    </q-expansion-item>
+    <q-separator />
+
+    <q-expansion-item icon="dashboard_customize" :label="t('el.title')" group="s" :model-value="elOpen" @update:model-value="v => (elOpen = v)">
+      <ElementsPanel />
     </q-expansion-item>
     <q-separator />
 
@@ -58,7 +65,7 @@
         <div v-for="v in voices" :key="v.id" class="voice">
           <div class="row items-center">
             <b class="col">{{ v.label }}</b>
-            <q-btn flat dense no-caps icon="auto_fix_high" :label="t('settings.calibrate')" color="secondary" :disable="ui.ch[v.id].kind === 'none' || !!ui.calibrating" @click="calibrate(v.id)" />
+            <q-btn flat dense no-caps icon="auto_fix_high" :label="t('settings.calibrate')" color="secondary" :disable="!canCal(v) || !!ui.calibrating" @click="cal(v)" />
           </div>
           <div class="lbl">{{ t('settings.gain') }}</div>
           <q-slider v-model="S.lip[v.id].gain" :min="0.4" :max="3" :step="0.05" label color="primary" dense />
@@ -94,7 +101,11 @@
 import { ref, computed, watch } from 'vue'
 import PuppetLook from '@/components/PuppetLook.vue'
 import PhotoSlots from '@/components/PhotoSlots.vue'
-import { S, P, ui } from '@/host/settings.js'
+import ElementsPanel from '@/components/ElementsPanel.vue'
+import { calibrateLive } from '@/host/live.js'
+import { S, P, ui, cast, voiceOf, removePuppet as dropPuppet } from '@/host/settings.js'
+import { clearChannel } from '@/host/mixer.js'
+import { Dialog } from 'quasar'
 import { setSize, invalidateBackground } from '@/host/renderer.js'
 import { calibrate } from '@/host/mixer.js'
 import { useI18n } from 'vue-i18n'
@@ -105,6 +116,19 @@ const langs = LOCALES.map(l => ({ label: l.name, value: l.value }))
 
 const tab = ref('host')
 watch(() => ui.puppet, p => { tab.value = p }) // Q сменя и раздела
+/** Маха кукла 3/4; ако пътечката ѝ има звук — пита, защото и той се маха. */
+function removePuppet (id) {
+  const ch = voiceOf(id)
+  const go = () => { clearChannel(ch); dropPuppet(id); tab.value = 'host' }
+  if (!S.tracks[ch].length) return go()
+  Dialog.create({ title: t('pp.removePuppet'), message: t('pp.removeWithAudio'), cancel: { label: t('common.cancel'), flat: true }, ok: { label: t('common.delete'), color: 'negative', unelevated: true }, dark: true }).onOk(go)
+}
+const castTabs = computed(() => cast().map(c => ({
+  id: c.id,
+  look: c.look,
+  removable: c.id === 'p3' || c.id === 'p4',
+  label: c.id === 'host' ? t('track.hostCap') : c.id === 'guest' ? t('track.guestCap') : t('pp.puppetN', { n: c.id.slice(1) })
+})))
 
 const busy = computed(() => ui.recording || ui.countdown > 0)
 const seg = {
@@ -122,7 +146,17 @@ const fields = computed(() => [
   { id: 'guestName', label: t('settings.guestName'), max: 40, group: t('settings.lowerDuo') },
   { id: 'guestRole', label: t('settings.guestRole'), max: 48 }
 ])
-const voices = computed(() => [{ id: 'narr', label: t('settings.voiceNarr') }, { id: 'intv', label: t('settings.voiceIntv') }])
+// гласът на всяка кукла (на живо — по микрофона ѝ)
+const voices = computed(() => cast().map(c => ({
+  id: c.voice,
+  who: c.id,
+  label: c.id === 'host' ? t('settings.voiceNarr') : c.id === 'guest' ? t('settings.voiceIntv') : t('pp.puppetN', { n: c.id.slice(1) }) + (c.name ? ' · ' + c.name : '')
+})))
+const canCal = v => (ui.mode === 'live' ? ui.live.on[v.who] : ui.ch[v.id].kind !== 'none')
+const cal = v => (ui.mode === 'live' ? calibrateLive(v.who) : calibrate(v.id))
+// „Кадър“ се отваря сам, щом избереш елемент върху сцената
+const elOpen = ref(false)
+watch(() => ui.elSel, id => { if (id) elOpen.value = true })
 
 watch(() => S.fmt, setSize)
 watch(() => S.bg, invalidateBackground)

@@ -15,7 +15,8 @@
         </div>
       </template>
       <template #after>
-        <TimelinePanel />
+        <LivePanel v-if="ui.mode === 'live'" />
+        <TimelinePanel v-else />
       </template>
     </q-splitter>
 
@@ -23,18 +24,19 @@
     <div v-else class="m" :class="{ side }">
       <div class="m-stage" :class="S.fmt === 'v' ? 'tall' : 'wide'"><StageView @pick="pick" /></div>
       <div class="m-controls">
-        <TransportBar big />
+        <TransportBar v-if="ui.mode !== 'live'" big />
         <q-tabs
           v-model="tab" dense no-caps align="justify" class="m-tabs"
           active-color="primary" indicator-color="primary" :aria-label="t('layout.sections')"
         >
-          <q-tab name="tracks" icon="view_timeline" :label="t('layout.tracks')" />
+          <q-tab name="tracks" :icon="ui.mode === 'live' ? 'mic' : 'view_timeline'" :label="ui.mode === 'live' ? t('live.mics') : t('layout.tracks')" />
           <q-tab name="puppet" icon="theater_comedy" :label="t('layout.puppeteer')">
             <q-badge v-if="ui.take" floating rounded color="negative" :label="t('tl.take')" />
           </q-tab>
         </q-tabs>
         <div class="m-panel">
-          <TimelinePanel v-show="tab === 'tracks'" :bar="false" />
+          <LivePanel v-if="ui.mode === 'live'" v-show="tab === 'tracks'" compact />
+          <TimelinePanel v-else v-show="tab === 'tracks'" :bar="false" />
           <PuppeteerPanel v-show="tab === 'puppet'" />
         </div>
       </div>
@@ -52,6 +54,7 @@ import StageView from '@/components/StageView.vue'
 import TimelinePanel from '@/components/TimelinePanel.vue'
 import TransportBar from '@/components/TransportBar.vue'
 import PuppeteerPanel from '@/components/PuppeteerPanel.vue'
+import LivePanel from '@/components/LivePanel.vue'
 import { S, P, ui } from '@/host/settings.js'
 import { addFiles } from '@/host/mixer.js'
 

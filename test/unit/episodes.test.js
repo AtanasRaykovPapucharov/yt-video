@@ -25,6 +25,7 @@ const perf = await import('@/host/performance.js')
 const flush = () => new Promise(r => setTimeout(r, 0))
 
 beforeEach(async () => {
+  await new Promise(r => setTimeout(r, 80)) // newEpisode() запазва след 50 мс — да не се появи епизод от предишния тест
   ui.cloud.user = null
   Object.assign(cloud, { remote: [], pushed: [], pulled: [], deleted: [] })
   for (const e of await ep.listEpisodes()) await ep.deleteEpisode(e.id, 'local')
@@ -87,6 +88,26 @@ describe('запазване и отваряне', () => {
     expect(photos.getImages()[S.photos[0]]).toMatchObject({ name: 'grupa.jpg' })
     expect(photos.getImages()[S.pipPhoto].blob.size).toBe(700)
     expect(photos.getImages()[S.pipPhoto].blob.type).toBe('image/jpeg')
+  })
+
+  it('нов епизод пази лицето на куклата от снимка (визията остава), а снимките/видеото в кадъра — не', async () => {
+    globalThis.createImageBitmap = async () => ({ width: 300, height: 200 })
+    const photos = await import('@/host/photos.js')
+    const media = await import('@/host/media.js')
+    await ep.newEpisode('narr', { name: 'Снимков водещ' })
+    const face = await photos.addImage(new File([new Uint8Array(900)], 'lice.jpg', { type: 'image/jpeg' }))
+    S.host = { ...S.host, head: 'photo', photo: { img: face, cx: 1, cy: 1, rx: 1, ry: 1, rot: 0, eyes: [[0, 0], [1, 0]], mouth: [0, 1, 1] } }
+    await media.addMedia(new File(['v'], 'fon.webm', { type: 'video/webm' }), 'bg')
+    await ep.newEpisode('blank', { name: 'Следващ' })
+    expect(S.host.photo.img).toBe(face)
+    expect(photos.getImages()[face]?.blob.size).toBe(900)
+    expect(S.media).toEqual([])
+    await ep.saveEpisode()
+    const id = ui.episode.id
+    await ep.newEpisode('blank', { name: 'Трети' })
+    await ep.openEpisode(id)
+    expect(photos.getImages()[S.host.photo.img]?.name).toBe('lice.jpg')
+    S.host = { ...S.host, head: 'human', photo: undefined }
   })
 
   it('промени, незапазени при затваряне на таба, се връщат при следващото отваряне', async () => {

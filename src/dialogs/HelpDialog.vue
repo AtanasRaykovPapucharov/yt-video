@@ -16,7 +16,7 @@
       <q-tab-panels v-model="tab" animated class="bg-transparent">
         <q-tab-panel name="steps">
           <ol class="steps">
-            <li v-for="n in 5" :key="n"><b>{{ t(`help.s${n}.title`) }}</b> {{ t(`help.s${n}.text`) }}</li>
+            <li v-for="n in 8" :key="n"><b>{{ t(`help.s${n}.title`) }}</b> {{ t(`help.s${n}.text`) }}</li>
           </ol>
           <p class="note">{{ ui.cloud.enabled ? t('help.storageCloud') : t('help.storageLocal') }}</p>
         </q-tab-panel>

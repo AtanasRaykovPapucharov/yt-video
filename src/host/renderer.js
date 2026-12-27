@@ -1,7 +1,9 @@
 // Кукловодът: на всеки кадър чете пулта, движи двете кукли и рисува сцената.
-import { S, P, ui, rt, isDemo, isDuo } from './settings.js'
-import { analyse, applyMix } from './mixer.js'
-import { tickPerformance } from './performance.js'
+import { S as SETTINGS, P, ui, rt, isDemo, cast, visibleCast, lookOf } from './settings.js'
+import { analyse, applyMix, position, isPlaying } from './mixer.js'
+import { tickPerformance, viewAt } from './performance.js'
+import { mediaSource, syncVideos } from './media.js'
+import { liveVoice } from './live.js'
 import { pollGamepad } from './gamepad.js'
 import { drawHost } from './character.js'
 import { buildBackground, drawLiveBackground } from './scene.js'
@@ -26,13 +28,17 @@ const makePuppet = () => ({
   headX: 0, headY: 0, bodyY: 0, squash: 0, hair: 0, hbT: 0,
   exp: { ...EXPRESSIONS.calm }
 })
-const puppets = { host: makePuppet(), guest: makePuppet() }
+const puppets = {} // id → състояние (уста, поглед, наклон…)
+const pup = id => puppets[id] || (puppets[id] = makePuppet())
 
 const beat = { env: 0, avg: 0.1, last: 0, level: 0 } // ритъм на музиката
 const lay = { duoT: 0, ltp: 1, pipT: 0 }             // преход соло ↔ интервю; лента с надписи; водещ в ъгъла
 const ptr = { x: 0, y: 0, down: false, time: -9 }     // показалец за ръчен поглед
 
 let cv = null, ctx = null, W = 1920, H = 1080, k = 1.5
+// S — изгледът в текущия момент: настройките + промените от дубъл (маркерите „set“). Сменя се на всеки кадър.
+let S = SETTINGS
+let hits = [] // кутийките на елементите в кадъра (за избор със щракване): { id, x, y, w, h }
 let ov = null, octx = null // слой само за прегледа (не влиза във видеото)
 let lastLayout = null
 let bgCache = null, bgKey = '', grainP = [], scanP = null
@@ -44,7 +50,21 @@ export const getSize = () => ({ W, H })
 export const setMeter = (id, el) => { meters[id] = el }
 export const invalidateBackground = () => { bgCache = null }
 export const getLayout = () => lastLayout
-export const getPuppetState = who => puppets[who]
+export const getPuppetState = who => pup(who)
+export const getHits = () => hits
+
+/* ---------- местене и размер на елементите (S.tf) ---------- */
+
+const tfOf = id => S.tf?.[id]
+/** Рисува елемента преместен и мащабиран около центъра му (ax, ay); записва кутийката му. */
+function withTf (id, box, draw) {
+  const tf = tfOf(id), ax = box.x + box.w / 2, ay = box.y + box.h / 2
+  const s = tf?.s || 1, dx = (tf?.dx || 0) * W, dy = (tf?.dy || 0) * H
+  if (tf) { ctx.save(); ctx.translate(ax + dx, ay + dy); ctx.scale(s, s); ctx.translate(-ax, -ay) }
+  draw()
+  if (tf) ctx.restore()
+  hits.push({ id, x: ax + dx - box.w * s / 2, y: ay + dy - box.h * s / 2, w: box.w * s, h: box.h * s })
+}
 
 /** Последният кадър като отделен canvas (за миниатюра). */
 export function snapshot () {
@@ -74,7 +94,6 @@ export function pointer (x, y, down) {
 
 const lerp = (a, b, t) => a + (b - a) * t
 const lerpPos = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), k: lerp(a.k, b.k, t) })
-
 const ease = x => x * x * (3 - 2 * x)
 
 /**
@@ -92,33 +111,87 @@ export function pipBox () {
   return { x, y, w, h }
 }
 
-function layout () {
-  lay.duoT += ((isDuo() ? 1 : 0) - lay.duoT) * 0.07
-  lay.pipT += ((ui.pip ? 1 : 0) - lay.pipT) * 0.09
-  const e = ease(lay.duoT), pe = ease(lay.pipT), v = S.fmt === 'v'
-  const solo = { x: v ? W / 2 : W * 0.57, y: H * 0.47, k }
-  const dh = v ? { x: W * 0.3, y: H * 0.56, k: k * 0.56 } : { x: W * 0.29, y: H * 0.5, k: k * 0.86 }
-  const dg = v ? { x: W * 0.7, y: H * 0.56, k: k * 0.56 } : { x: W * 0.71, y: H * 0.5, k: k * 0.86 }
-  const off = { x: W * 1.35, y: dg.y, k: dg.k }
-  let host = lerpPos(solo, dh, e), guest = lerpPos(off, dg, e)
-  const box = pipBox()
-  if (pe > 0.001) {
-    // в рамката се вижда до гърдите: от върха на прическата (≈ −290) до ≈ +410
-    const kb = box.h / 700
-    host = lerpPos(host, { x: box.x + box.w / 2, y: box.y + 300 * kb, k: kb }, pe)
-    // при интервю гостът застава в средата, обърнат към рамката
-    const gx = S.pipCorner[1] === 'l' ? W * 0.56 : W * 0.44
-    guest = lerpPos(guest, { x: v ? W / 2 : gx, y: H * 0.47, k: v ? k * 0.9 : k }, pe * e)
+/** Местата на n кукли в кадъра: [{ x, y, k }] (в реда на състава). */
+function seats (n) {
+  const v = S.fmt === 'v'
+  if (v) {
+    if (n === 1) return [{ x: W / 2, y: H * 0.47, k }]
+    if (n === 2) return [{ x: W * 0.3, y: H * 0.56, k: k * 0.56 }, { x: W * 0.7, y: H * 0.56, k: k * 0.56 }]
+    const row = (y, xs, s) => xs.map(x => ({ x: W * x, y: H * y, k: k * s }))
+    if (n === 3) return [...row(0.4, [0.5], 0.42), ...row(0.7, [0.27, 0.73], 0.42)]
+    return [...row(0.4, [0.27, 0.73], 0.42), ...row(0.7, [0.27, 0.73], 0.42)]
   }
-  // гостът е огледален (гледа наляво към водещия); ако рамката е вдясно — гледа надясно
-  const swap = pe >= 0.5 && S.pipCorner[1] === 'r'
-  return { host, guest: { ...guest, flip: !swap }, e, pip: pe, box, swap }
+  if (n === 1) return [{ x: W * 0.57, y: H * 0.47, k }]
+  if (n === 2) return [{ x: W * 0.29, y: H * 0.5, k: k * 0.86 }, { x: W * 0.71, y: H * 0.5, k: k * 0.86 }]
+  if (n === 3) return [0.2, 0.5, 0.8].map(x => ({ x: W * x, y: H * 0.53, k: k * 0.66 }))
+  return [0.14, 0.38, 0.62, 0.86].map(x => ({ x: W * x, y: H * 0.56, k: k * 0.52 }))
+}
+
+const slots = {} // id → { x, y, k, vis } — текущото (плавно движещо се) място на всяка кукла
+
+function layout () {
+  const vis = visibleCast(S), all = cast(S)
+  lay.duoT += ((vis.length > 1 ? 1 : 0) - lay.duoT) * 0.07
+  lay.pipT += ((ui.pip && vis.some(c => c.id === 'host') ? 1 : 0) - lay.pipT) * 0.09
+  const e = ease(lay.duoT), pe = ease(lay.pipT)
+  const goals = new Map(seats(vis.length).map((g, i) => [vis[i].id, g]))
+  const box = pipBox()
+  const btf = tfOf('host')
+  if (btf && pe > 0.001) { // рамката на водещия също се мести/мащабира от редактора
+    const s = btf.s || 1, cx = box.x + box.w / 2 + (btf.dx || 0) * W, cy = box.y + box.h / 2 + (btf.dy || 0) * H
+    box.w *= s; box.h *= s; box.x = cx - box.w / 2; box.y = cy - box.h / 2
+  }
+  // водещият в ъгъла: останалите заемат кадъра без него
+  if (pe > 0.001 && vis.length > 1) {
+    const rest = seats(vis.length - 1)
+    vis.slice(1).forEach((c, i) => {
+      const g = goals.get(c.id), r = rest[i]
+      goals.set(c.id, { x: lerp(g.x, r.x === W * 0.57 ? (S.pipCorner[1] === 'l' ? W * 0.56 : W * 0.44) : r.x, pe), y: lerp(g.y, r.y, pe), k: lerp(g.k, r.k * (S.fmt === 'v' ? 0.9 : 1), pe) })
+    })
+  }
+  const pos = {}
+  for (const c of all) {
+    const g = goals.get(c.id)
+    let s = slots[c.id]
+    if (!s) {
+      const from = g ? (g.x < W / 2 ? -0.35 : 1.35) : 1.35
+      s = slots[c.id] = { x: W * from, y: g ? g.y : H * 0.5, k: g ? g.k : k * 0.86, vis: c.id === 'host' && g ? 1 : 0 }
+      if (c.id === 'host' && g) Object.assign(s, g)
+    }
+    if (g) {
+      s.x += (g.x - s.x) * 0.08; s.y += (g.y - s.y) * 0.08; s.k += (g.k - s.k) * 0.08
+      s.vis = Math.min(1, s.vis + 0.05)
+    } else if (s.vis > 0) { // излиза от кадъра към по-близкия край
+      s.x += ((s.x < W / 2 ? -0.4 : 1.4) * W - s.x) * 0.07
+      if (s.x < -0.3 * W || s.x > 1.3 * W) s.vis = 0
+    }
+    // местене и размер от редактора на кадъра
+    const tf = tfOf(c.id), sc = tf?.s || 1
+    pos[c.id] = { x: s.x + (tf?.dx || 0) * W, y: s.y + (tf?.dy || 0) * H, k: s.k * sc, vis: s.vis }
+  }
+  // водещият в рамката: вижда се до гърдите (от върха на прическата ≈ −290 до ≈ +410)
+  if (pe > 0.001) {
+    const kb = box.h / 700
+    pos.host = { ...lerpPos(pos.host, { x: box.x + box.w / 2, y: box.y + 300 * kb, k: kb }, pe), vis: 1 }
+  } else if (!goals.has('host') && slots.host) { // скрит водещ
+    slots.host.vis = 0; pos.host.vis = 0
+  }
+  // всяка кукла гледа към средата на останалите (огледалните гледат наляво)
+  const shown = all.filter(c => pos[c.id].vis > 0)
+  for (const c of shown) {
+    const others = shown.filter(o => o.id !== c.id)
+    const cx = others.length ? others.reduce((a, o) => a + pos[o.id].x, 0) / others.length : W / 2
+    pos[c.id].side = others.length ? Math.sign(cx - pos[c.id].x) || 1 : 1
+    // водещият не се огледава (нашивката); гостите вдясно от него се огледават, за да гледат към него
+    pos[c.id].flip = c.id !== 'host' && pos[c.id].side < 0
+  }
+  return { pos, shown: shown.map(c => c.id), e, pip: pe, box, host: pos.host, guest: pos.guest || pos.host }
 }
 
 /* ---------- демо глас ---------- */
 
-function demoVoice (t, who, duo) {
-  if (duo && Math.floor(t / 4) % 2 !== who) return { rms: 0.002, ratio: 0.1 } // редуват се на 4 сек
+function demoVoice (t, who, n) {
+  if (n > 1 && Math.floor(t / 4) % n !== who) return { rms: 0.002, ratio: 0.1 } // редуват се на 4 сек
   const phrase = (Math.sin(t * 0.7 + who) + Math.sin(t * 1.9 + 1)) > -0.6 ? 1 : 0
   const syl = Math.pow(Math.max(0, Math.sin(t * 12.5 + Math.sin(t * 3.1) * 2)), 1.5)
   return { rms: phrase * syl * (0.09 + 0.05 * Math.sin(t * 2.3)) + 0.004, ratio: 0.1 + 0.15 * (Math.sin(t * 5.7) * 0.5 + 0.5) }
@@ -180,7 +253,7 @@ function updatePuppet (p, t, dt, a, o) {
   const E = EXPRESSIONS[o.exp] || EXPRESSIONS.calm
   // автопилот: когато мълчи и е „спокоен“, от време на време се усмихва леко
   let soft = 0
-  if (P.autopilot && o.exp === 'calm' && p.quiet > 2.5) soft = (Math.sin(t * 0.45 + (o.flip ? 1.7 : 0)) > 0.35 ? 0.55 : 0)
+  if (P.autopilot && o.exp === 'calm' && p.quiet > 2.5) soft = (Math.sin(t * 0.45 + (o.seed || 0)) > 0.35 ? 0.55 : 0)
   for (const key in E) {
     const goal = soft ? E[key] + (EXPRESSIONS.smile[key] - E[key]) * soft : E[key]
     p.exp[key] += (goal - p.exp[key]) * 0.15
@@ -196,7 +269,7 @@ function updatePuppet (p, t, dt, a, o) {
     hy += d * 38; sq = d * 0.06; hair = -Math.sin(ph) * 0.35; by = d * 8; p.tilt *= 0.9
   }
   p.headY += (hy - p.headY) * 0.5
-  p.headX = Math.sin(t * 0.6 + (o.flip ? 2 : 0)) * 3
+  p.headX = Math.sin(t * 0.6 + (o.seed || 0)) * 3
   p.squash = sq
   p.hair += (hair - p.hair) * 0.4
   p.bodyY = by
@@ -206,25 +279,31 @@ function updatePuppet (p, t, dt, a, o) {
 
 function drawLogo () {
   if (!S.show.channel || !S.channel.trim()) return
-  ctx.save(); ctx.translate(40 * k, (S.fmt === 'v' ? 60 : 36) * k); ctx.rotate(-0.035)
+  const x0 = 40 * k, y0 = (S.fmt === 'v' ? 60 : 36) * k, C = S.colors || {}
   const f = fitFont(ctx, S.channel, 900, 26 * k, 'Unbounded, sans-serif', W * 0.5)
   const p = 14 * k, h = f.size + p * 1.4, w = f.w + p * 2 + 8 * k
-  ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(6 * k, 6 * k, w, h)
-  ctx.fillStyle = '#f2ece2'; ctx.fillRect(0, 0, w, h)
-  ctx.fillStyle = S.host.acc; ctx.fillRect(0, 0, 10 * k, h)
-  ctx.fillStyle = '#111'; ctx.textBaseline = 'middle'; ctx.fillText(S.channel, p + 8 * k, h / 2 + k)
-  ctx.restore()
+  withTf('logo', { x: x0, y: y0, w, h }, () => {
+    ctx.save(); ctx.translate(x0, y0); ctx.rotate(-0.035)
+    ctx.font = `900 ${f.size}px Unbounded, sans-serif`
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(6 * k, 6 * k, w, h)
+    ctx.fillStyle = C.logoBg || '#f2ece2'; ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = C.logoBar || S.host.acc; ctx.fillRect(0, 0, 10 * k, h)
+    ctx.fillStyle = C.logoInk || '#111'; ctx.textBaseline = 'middle'; ctx.fillText(S.channel, p + 8 * k, h / 2 + k)
+    ctx.restore()
+  })
 }
 
 /** Лента: при соло — групата, при интервю — гостът. Скритите с отметка полета не се показват. */
 function drawLowerThird (duo, L) {
   lay.ltp += ((ui.lower ? 1 : 0) - lay.ltp) * 0.12
   const p = lay.ltp, sh = S.show
-  const guest = duo && ((sh.guestName && S.guestName.trim()) || (sh.guestRole && S.guestRole.trim()))
+  // името на госта — само при двама; при 3–4 кукли лентата е за групата (иначе застава върху гостите)
+  const guest = duo && L.shown.length === 2 && ((sh.guestName && S.guestName.trim()) || (sh.guestRole && S.guestRole.trim()))
   const title = guest ? (sh.guestName ? S.guestName : '') : (sh.band ? S.band : '')
   const sub = guest ? (sh.guestRole ? S.guestRole : '') : (sh.info ? S.info : '')
-  const acc = guest ? S.guest.acc : S.host.acc
-  if (p < 0.01 || (!title.trim() && !sub.trim())) return
+  const C = S.colors || {}
+  const acc = C.lowerBg || (guest ? S.guest.acc : S.host.acc)
+  if (p < 0.01 || S.show.lower === false || (!title.trim() && !sub.trim())) return
   const e = 1 - Math.pow(1 - p, 3), v = S.fmt === 'v'
   // при интервю лентата е под госта (вдясно); водещият долу в ъгъла — лентата е от другата страна
   const pipBottom = L.pip > 0.5 && S.pipCorner[0] === 'b'
@@ -240,22 +319,25 @@ function drawLowerThird (duo, L) {
   ctx.font = `500 ${26 * k}px Rubik, sans-serif`
   const iw = Math.min(ctx.measureText(sub).width, max), w2 = iw + pad * 2, h2 = 26 * k + pad * 0.9
 
-  ctx.save()
   const bw = Math.max(w1, w2 + 14 * k)
-  if (right) ctx.translate(W - x0 - bw + (1 - e) * (bw + x0 + 60 * k), y0) // плъзга се отдясно
-  else ctx.translate(x0 - (1 - e) * (Math.max(w1, w2) + x0 + 60 * k), y0) // плъзга се отляво
-  ctx.globalAlpha = Math.min(1, p * 1.5); ctx.textBaseline = 'middle'
-  if (title.trim()) {
-    ctx.fillStyle = acc; ctx.fillRect(0, 0, w1, h1)
-    ctx.fillStyle = inkFor(acc); ctx.font = `900 ${bf.size}px Unbounded, sans-serif`
-    ctx.fillText(title, pad, h1 / 2 + 2 * k, max)
-  }
-  if (sub.trim()) {
-    ctx.fillStyle = '#0d0c0c'; ctx.fillRect(14 * k, h1, w2, h2)
-    ctx.fillStyle = '#f2ece2'; ctx.font = `500 ${26 * k}px Rubik, sans-serif`
-    ctx.fillText(sub, 14 * k + pad, h1 + h2 / 2 + k, max)
-  }
-  ctx.restore()
+  const bx = right ? W - x0 - bw : x0
+  withTf('lower', { x: bx, y: y0, w: bw, h: h1 + (sub.trim() ? h2 : 0) }, () => {
+    ctx.save()
+    if (right) ctx.translate(W - x0 - bw + (1 - e) * (bw + x0 + 60 * k), y0) // плъзга се отдясно
+    else ctx.translate(x0 - (1 - e) * (Math.max(w1, w2) + x0 + 60 * k), y0) // плъзга се отляво
+    ctx.globalAlpha = Math.min(1, p * 1.5); ctx.textBaseline = 'middle'
+    if (title.trim()) {
+      ctx.fillStyle = acc; ctx.fillRect(0, 0, w1, h1)
+      ctx.fillStyle = C.lowerInk || inkFor(acc); ctx.font = `900 ${bf.size}px Unbounded, sans-serif`
+      ctx.fillText(title, pad, h1 / 2 + 2 * k, max)
+    }
+    if (sub.trim()) {
+      ctx.fillStyle = C.subBg || '#0d0c0c'; ctx.fillRect(14 * k, h1, w2, h2)
+      ctx.fillStyle = C.subInk || '#f2ece2'; ctx.font = `500 ${26 * k}px Rubik, sans-serif`
+      ctx.fillText(sub, 14 * k + pad, h1 + h2 / 2 + k, max)
+    }
+    ctx.restore()
+  })
 }
 
 /** Голяма снимка на цял екран, докато водещият е в ъгъла (бавно приближаване). */
@@ -329,9 +411,11 @@ function makeFx () {
 
 function drawFx () {
   if (S.bg === 'green') return // чист фон за изрязване
-  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)')
-  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
+  if (S.show.vignette !== false) {
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)')
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
+  }
   if (S.grain) {
     const ox = Math.random() * 256, oy = Math.random() * 256
     ctx.save(); ctx.globalAlpha = 0.06; ctx.scale(2, 2); ctx.translate(-ox, -oy)
@@ -358,16 +442,32 @@ function drawOverlay (t, L, duo) {
   octx.setTransform(0.5, 0, 0, 0.5, 0, 0)
   octx.clearRect(0, 0, W, H)
   // коя кукла управляваш
-  if (P.marker && duo && L.e > 0.9) {
-    const pos = ui.puppet === 'guest' ? L.guest : L.host, p = puppets[ui.puppet]
+  if (P.marker && duo && L.e > 0.9 && L.pos[ui.puppet]?.vis > 0.9) {
+    const pos = L.pos[ui.puppet], p = pup(ui.puppet)
     const x = pos.x, y = pos.y + (p.headY - 212) * pos.k
-    const acc = ui.puppet === 'guest' ? S.guest.acc : S.host.acc
+    const acc = lookOf(ui.puppet)?.acc || S.host.acc
     octx.save()
     octx.translate(x, y + Math.sin(t * 4) * 4 * k)
     octx.fillStyle = acc
     octx.beginPath(); octx.moveTo(-14 * k, -18 * k); octx.lineTo(14 * k, -18 * k); octx.lineTo(0, 0); octx.closePath(); octx.fill()
     octx.font = `800 ${17 * k}px Unbounded, sans-serif`; octx.textAlign = 'center'
-    octx.fillText(tr(ui.puppet === 'guest' ? 'overlay.guest' : 'overlay.host'), 0, -28 * k)
+    octx.fillText(ui.puppet === 'host' ? tr('overlay.host') : ui.puppet === 'guest' ? tr('overlay.guest') : tr('overlay.puppet', { n: ui.puppet.slice(1) }), 0, -28 * k)
+    octx.restore()
+  }
+  // редактор на кадъра: кутийки на всички елементи, избраният — с дръжки за размера
+  if (ui.edit) {
+    octx.save()
+    octx.lineWidth = 2 * k
+    for (const h of hits) {
+      const sel = h.id === ui.elSel
+      octx.setLineDash(sel ? [] : [10 * k, 7 * k])
+      octx.strokeStyle = sel ? '#ff4d2e' : 'rgba(255,255,255,.55)'
+      octx.strokeRect(h.x, h.y, h.w, h.h)
+      if (sel) {
+        octx.fillStyle = '#ff4d2e'
+        for (const [x, y] of [[h.x, h.y], [h.x + h.w, h.y], [h.x, h.y + h.h], [h.x + h.w, h.y + h.h]]) octx.fillRect(x - 9 * k, y - 9 * k, 18 * k, 18 * k)
+      }
+    }
     octx.restore()
   }
   // зони, които бутоните на YouTube Shorts закриват
@@ -390,32 +490,48 @@ function frame (now) {
   last = t
 
   tickPerformance()
-  const duo = isDuo(), demo = isDemo()
+  S = viewAt(position()) // настройките + промените във времето
+  hits = []
+  const demo = isDemo()
   const music = analyse('music')
-  const hostA = demo ? demoVoice(t, 0, duo) : analyse('narr')
-  const guestA = demo ? demoVoice(t, 1, duo) : analyse('intv')
-  const H_ = puppets.host, G = puppets.guest
-  applyMix(H_.mouth > 0.1 || G.mouth > 0.1)
+  const all = cast(S), nVis = visibleCast(S).length, duo = nVis > 1
+  const voice = {}
+  all.forEach((c, i) => { voice[c.id] = ui.mode === 'live' ? liveVoice(c.id) : demo ? demoVoice(t, i, nVis) : analyse(c.voice) })
+  applyMix(all.some(c => pup(c.id).mouth > 0.1))
   updateBeat(t, music)
-  autopilot(t, H_.talk, G.talk, ui.ch.music.kind !== 'none')
+  const talk = Math.max(...all.map(c => pup(c.id).talk))
+  autopilot(t, talk, 0, ui.ch.music.kind !== 'none')
+  syncVideos(S, position(), isPlaying(), ui.mode === 'live' || !ui.dur) // без лента — видеото върви в цикъл
 
   const L = layout()
   pollGamepad(L, k, pointer)
-  updatePuppet(H_, t, dt, hostA, { exp: ui.exp.host, side: L.swap ? -1 : 1, flip: false, partnerTalk: G.talk, active: ui.puppet === 'host', duo, pos: L.host, lip: S.lip.narr })
-  updatePuppet(G, t, dt, guestA, { exp: ui.exp.guest, side: L.swap ? 1 : -1, flip: L.guest.flip, partnerTalk: H_.talk, active: ui.puppet === 'guest', duo, pos: L.guest, lip: S.lip.intv })
+  all.forEach((c, i) => {
+    const pos = L.pos[c.id]
+    if (!pos.vis) return
+    // кой говори най-много от останалите — към него се гледа при „авто“
+    const partnerTalk = Math.max(0, ...all.filter(o => o.id !== c.id && L.pos[o.id].vis).map(o => pup(o.id).talk))
+    updatePuppet(pup(c.id), t, dt, voice[c.id], { exp: ui.exp[c.id] || 'calm', side: pos.side, flip: pos.flip, partnerTalk, active: ui.puppet === c.id, duo, pos, lip: S.lip[c.voice] || S.lip.narr, seed: i * 1.7 })
+  })
 
   // фонът се рисува наново, когато се сменят снимките на плакатите
-  const key = [S.bg, S.fmt, S.photos.join(','), S.photoStyle, ui.imgVer].join('|')
+  const key = [S.bg, S.fmt, S.show.posters !== false, S.photos.join(','), S.photoStyle, ui.imgVer].join('|')
   if (!bgCache || key !== bgKey) {
     bgKey = key
     bgCache = buildBackground(S, W, H, k, i => imageFor(S.photos[i], S.photoStyle === 'xerox'))
   }
   ctx.drawImage(bgCache, 0, 0)
+  drawMedia('bg', t)
   const cx = lerp(lerp(L.host.x, W / 2, L.e), W / 2, L.pip)
-  drawLiveBackground(ctx, S, { acc: S.host.acc, beat: beat.env, level: beat.level, cx, cy: H * 0.47, duo: L.e > 0.5, pip: L.pip > 0.5 }, t, W, H, k)
+  drawLiveBackground(ctx, S, { acc: S.host.acc, beat: beat.env, level: beat.level, cx, cy: H * 0.47, duo: L.e > 0.5, pip: L.pip > 0.5, wrap: withTf }, t, W, H, k)
   drawPipPhoto(t, L.pip)
-  if (L.e > 0.01) drawHost(ctx, G, S.guest, t, L.guest)
-  drawFramedHost(H_, t, L)
+  // гостите отзад напред (по-високите — по-назад), водещият най-отпред
+  all.filter(c => c.id !== 'host' && L.pos[c.id].vis > 0).sort((a, b) => L.pos[a.id].y - L.pos[b.id].y)
+    .forEach(c => { drawHost(ctx, pup(c.id), c.look, t, L.pos[c.id]); puppetHit(c.id, L.pos[c.id]) })
+  if (L.pos.host.vis > 0) {
+    drawFramedHost(pup('host'), t, L)
+    if (L.pip > 0.5) hits.push({ id: 'host', ...L.box }); else puppetHit('host', L.pos.host)
+  }
+  drawMedia('front', t)
   drawLogo()
   if (!rt.clean) drawLowerThird(duo, L)
   drawFx()
@@ -423,10 +539,64 @@ function frame (now) {
   drawOverlay(t, L, duo)
   lastLayout = L
 
-  const lv = { music: beat.level, narr: demo ? 0 : clamp(hostA.rms * 6, 0, 1), intv: demo ? 0 : clamp(guestA.rms * 6, 0, 1) }
-  for (const id in meters) if (meters[id]) meters[id].style.width = (lv[id] * 100).toFixed(1) + '%'
+  const lv = { music: beat.level }
+  for (const c of all) lv[c.voice] = demo ? 0 : clamp(voice[c.id].rms * 6, 0, 1)
+  for (const id in meters) if (meters[id]) meters[id].style.width = ((lv[id] || 0) * 100).toFixed(1) + '%'
 
   raf = requestAnimationFrame(frame)
+}
+
+/** Кутийка на кукла (за избор в редактора на кадъра): от прическата до кръста, в рамките на кадъра. */
+function puppetHit (id, pos) {
+  const x = pos.x - 260 * pos.k, y = pos.y - 330 * pos.k, w = 520 * pos.k, h = Math.min(H - y, 900 * pos.k)
+  hits.push({ id, x, y, w, h })
+}
+
+/* ---------- снимки и видео в кадъра ---------- */
+
+/** Правоъгълникът на медия според мястото ѝ (фон, ъгъл, среда). */
+function mediaRect (m, src) {
+  const sw = src.videoWidth || src.width || 16, sh = src.videoHeight || src.height || 9
+  if (m.slot === 'bg') {
+    const s = Math.max(W / sw, H / sh)
+    return { x: (W - sw * s) / 2, y: (H - sh * s) / 2, w: sw * s, h: sh * s }
+  }
+  const v = S.fmt === 'v', mg = 40 * k
+  let w = (v ? W * 0.95 : W) * clamp(m.size || 0.3, 0.08, 1), h = w * sh / sw
+  if (h > H * 0.8) { h = H * 0.8; w = h * sw / sh } // висока снимка не излиза от кадъра
+  const left = m.slot[1] === 'l', right = m.slot[1] === 'r', top = m.slot[0] === 't', bottom = m.slot[0] === 'b'
+  const logo = top && left && S.show.channel && S.channel.trim() ? (v ? 120 : 92) * k : 0
+  const x = left ? mg : right ? W - mg - w : (W - w) / 2
+  const y = top ? mg + logo : bottom ? (v ? H * 0.8 : H - mg) - h : (H - h) / 2
+  return { x, y, w, h }
+}
+
+function drawMedia (layer, t) {
+  for (const m of S.media || []) {
+    if (m.show === false || (layer === 'bg') !== (m.slot === 'bg')) continue
+    const src = mediaSource(m)
+    if (!src) continue
+    const r = mediaRect(m, src), id = 'media:' + m.id
+    if (layer === 'bg') {
+      // фон: изпълва кадъра, леко потъмнен (за да се четат надписите)
+      ctx.save(); ctx.globalAlpha = clamp(m.opacity ?? 1, 0, 1)
+      const z = 1 + Math.sin(t * 0.05) * 0.015 // съвсем бавно „дишане“
+      ctx.drawImage(src, r.x - r.w * (z - 1) / 2, r.y - r.h * (z - 1) / 2, r.w * z, r.h * z)
+      if (m.dim) { ctx.globalAlpha = clamp(m.dim, 0, 0.9); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H) }
+      ctx.restore()
+      continue
+    }
+    withTf(id, r, () => {
+      ctx.save(); ctx.globalAlpha = clamp(m.opacity ?? 1, 0, 1)
+      if (m.frame !== false) {
+        const b = 8 * k
+        ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(r.x + 10 * k, r.y + 12 * k, r.w, r.h)
+        ctx.fillStyle = '#f2ece2'; ctx.fillRect(r.x - b, r.y - b, r.w + b * 2, r.h + b * 2)
+      }
+      ctx.drawImage(src, r.x, r.y, r.w, r.h)
+      ctx.restore()
+    })
+  }
 }
 
 /** Свързва кукловода с canvas елемент и пуска анимацията. Връща функция за спиране. */

@@ -9,7 +9,8 @@
         @click="pick(i - 1)" @keydown.enter="pick(i - 1)"
         @dragover.prevent.stop="over = i" @dragleave="over = 0" @drop.prevent.stop="dropOn(i - 1, $event)"
       >
-        <img v-if="thumb(S.photos[i - 1])" :src="thumb(S.photos[i - 1])" alt="" :class="{ xerox: S.photoStyle === 'xerox' }">
+        <q-spinner v-if="working.has(i - 1)" size="20px" color="primary" />
+        <img v-else-if="thumb(S.photos[i - 1])" :src="thumb(S.photos[i - 1])" alt="" :class="{ xerox: S.photoStyle === 'xerox' }">
         <q-icon v-else name="add_photo_alternate" size="20px" />
         <span class="n">{{ i }}</span>
         <q-btn
@@ -19,7 +20,7 @@
       </div>
     </div>
     <div class="row items-center q-mt-xs">
-      <q-btn flat dense no-caps icon="collections" color="secondary" :label="t('photos.many')" @click="pickMany" />
+      <q-btn flat dense no-caps icon="collections" color="secondary" :label="t('photos.many')" :loading="manyBusy" @click="pickMany" />
       <q-space />
       <q-btn v-if="S.photos.some(Boolean)" flat dense no-caps color="grey-5" :label="t('photos.clear')" @click="S.photos = S.photos.map(() => '')" />
     </div>
@@ -37,7 +38,8 @@
         @click="pick('pip')" @keydown.enter="pick('pip')"
         @dragover.prevent.stop="over = 'pip'" @dragleave="over = 0" @drop.prevent.stop="dropOn('pip', $event)"
       >
-        <img v-if="thumb(S.pipPhoto)" :src="thumb(S.pipPhoto)" alt="" :class="{ xerox: S.photoStyle === 'xerox' }">
+        <q-spinner v-if="working.has('pip')" size="22px" color="primary" />
+        <img v-else-if="thumb(S.pipPhoto)" :src="thumb(S.pipPhoto)" alt="" :class="{ xerox: S.photoStyle === 'xerox' }">
         <q-icon v-else name="wallpaper" size="22px" />
         <q-btn
           v-if="S.pipPhoto" round dense unelevated size="8px" icon="close" color="dark" class="x"
@@ -52,7 +54,7 @@
 </template>
 
 <script setup>
-import { ref, computed, useTemplateRef, nextTick } from 'vue'
+import { ref, reactive, computed, useTemplateRef, nextTick } from 'vue'
 import { Notify } from 'quasar'
 import { S, ui } from '@/host/settings.js'
 import { addImage, fillPosters, getImages, isImage } from '@/host/photos.js'
@@ -62,6 +64,9 @@ const { t } = useI18n()
 const input = useTemplateRef('input')
 const target = ref(0) // номер на плакат | 'pip' | 'many'
 const over = ref(0)
+// докато снимка се смалява (голяма снимка от телефон — секунда-две): въртележка в мястото ѝ
+const working = reactive(new Set())
+const manyBusy = ref(false)
 // при Shorts се виждат 4 плаката, иначе 5
 const count = computed(() => (S.fmt === 'v' ? 4 : 5))
 
@@ -79,7 +84,8 @@ async function put (to, file) {
     Notify.create({ message: t('photos.notImage', { name: file.name }), color: 'grey-9', position: 'top' })
     return
   }
-  const id = await addImage(file)
+  working.add(to)
+  const id = await addImage(file).finally(() => working.delete(to))
   if (!id) { Notify.create({ message: t('photos.cantRead', { name: file.name }), color: 'negative', position: 'top' }); return }
   if (to === 'pip') S.pipPhoto = id
   else S.photos[to] = id
@@ -90,7 +96,10 @@ async function onFile (e) {
   e.target.value = ''
   if (!list.length) return
   if (target.value === 'many') {
-    const n = await fillPosters(list.filter(isImage), count.value)
+    manyBusy.value = true
+    // празните плакати, които ще се попълнят — с въртележка
+    S.photos.forEach((p, i) => { if (!p && i < count.value && working.size < list.length) working.add(i) })
+    const n = await fillPosters(list.filter(isImage), count.value).finally(() => { working.clear(); manyBusy.value = false })
     if (n < list.length) Notify.create({ message: t('photos.full'), color: 'grey-9', position: 'top' })
   } else {
     await put(target.value, list[0])

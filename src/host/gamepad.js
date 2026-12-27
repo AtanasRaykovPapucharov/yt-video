@@ -32,7 +32,7 @@ export function pollGamepad (L, k, pointer) {
   })
   const x = gp.axes[0] || 0, y = gp.axes[1] || 0
   if (Math.hypot(x, y) > 0.25) {
-    const pos = ui.puppet === 'guest' ? L.guest : L.host
+    const pos = L.pos?.[ui.puppet]?.vis ? L.pos[ui.puppet] : L.host
     pointer(pos.x + x * 320 * k, pos.y + y * 320 * k, true)
     stickActive = true
   } else if (stickActive) {

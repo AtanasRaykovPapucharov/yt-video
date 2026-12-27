@@ -73,7 +73,7 @@ export function buildBackground (S, W, H, k, photoAt = () => null) {
     const spots = S.fmt === 'v'
       ? [[0.14, 0.4], [0.86, 0.43], [0.12, 0.64], [0.88, 0.68]]
       : [[0.09, 0.36], [0.23, 0.64], [0.77, 0.66], [0.92, 0.4], [0.07, 0.8]]
-    spots.forEach(([px, py], i) => poster(g, k, px * W, py * H, (150 + rnd() * 60) * k, (210 + rnd() * 60) * k, (rnd() - 0.5) * 0.25, photoAt(i)))
+    if (S.show?.posters !== false) spots.forEach(([px, py], i) => poster(g, k, px * W, py * H, (150 + rnd() * 60) * k, (210 + rnd() * 60) * k, (rnd() - 0.5) * 0.25, photoAt(i)))
     // тръба
     g.fillStyle = '#2b2b2e'; g.fillRect(0, 60 * k, W, 22 * k)
     g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 63 * k, W, 4 * k)
@@ -128,15 +128,22 @@ function neon (ctx, S, fx, t, W, H, k) {
   const x = mid ? W / 2 : W * 0.82
   const y = v ? H * 0.17 : fx.duo || fx.pip ? H * 0.15 : H * 0.22
   const flick = (Math.sin(t * 13.1) + Math.sin(t * 7.3 + 1)) > 1.85 ? 0.3 : 1 // примигване
-  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.05)
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  fitFont(ctx, S.wall, 800, 58 * k, 'Unbounded, sans-serif', v ? W * 0.8 : W * (fx.duo ? 0.36 : 0.32))
-  ctx.globalAlpha = flick
-  ctx.shadowColor = fx.acc; ctx.shadowBlur = (34 + fx.beat * 30) * k; ctx.lineWidth = 5 * k; ctx.strokeStyle = fx.acc
-  ctx.strokeText(S.wall, 0, 0)
-  ctx.shadowBlur = 10 * k; ctx.lineWidth = 1.6 * k; ctx.strokeStyle = '#fff3ee'
-  ctx.strokeText(S.wall, 0, 0)
-  ctx.restore()
+  const col = S.colors?.neon || fx.acc
+  const f = fitFont(ctx, S.wall, 800, 58 * k, 'Unbounded, sans-serif', v ? W * 0.8 : W * (fx.duo ? 0.36 : 0.32))
+  const draw = () => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-0.05)
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.font = `800 ${f.size}px Unbounded, sans-serif`
+    ctx.globalAlpha = flick
+    ctx.shadowColor = col; ctx.shadowBlur = (34 + fx.beat * 30) * k; ctx.lineWidth = 5 * k; ctx.strokeStyle = col
+    ctx.strokeText(S.wall, 0, 0)
+    ctx.shadowBlur = 10 * k; ctx.lineWidth = 1.6 * k; ctx.strokeStyle = '#fff3ee'
+    ctx.strokeText(S.wall, 0, 0)
+    ctx.restore()
+  }
+  // fx.wrap — местене/мащаб от редактора на кадъра (и кутийка за избор)
+  if (fx.wrap) fx.wrap('neon', { x: x - f.w / 2 - 20 * k, y: y - f.size * 0.75, w: f.w + 40 * k, h: f.size * 1.5 }, draw)
+  else draw()
 }
 
 function beams (ctx, fx, t, W, H, k) {

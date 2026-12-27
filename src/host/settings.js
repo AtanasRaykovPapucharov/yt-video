@@ -4,12 +4,16 @@
 //   ui — състояние на интерфейса (не се пази).
 import { reactive, watch } from 'vue'
 
-/** Звуковите пътечки. */
-export const CHANNELS = ['music', 'narr', 'intv']
+/** Звуковите пътечки: музика + по един глас за всяка кукла (водещ, гост, кукла 3, кукла 4). */
+export const CHANNELS = ['music', 'narr', 'intv', 'v3', 'v4']
+export const VOICES = ['narr', 'intv', 'v3', 'v4']
 
 /** Визия на кукла. */
-export const HOST_LOOK = { style: 'hood', skin: '#e0a982', cloth: '#1f1e24', acc: '#ff4d2e', glasses: false, pierce: true, phones: true }
-export const GUEST_LOOK = { style: 'beanie', skin: '#c68863', cloth: '#23402f', acc: '#f0d64a', glasses: true, pierce: false, phones: false }
+// всички полета на визията трябва да са тук — merge() пази само познатите полета
+// (иначе след презареждане котаракът/кучето/куклата от снимка стават пак човек)
+const LOOK_BASE = { head: 'human', body: 'hoodie', beard: false, paint: 'none', hair: '#2a1f1a', photo: null }
+export const HOST_LOOK = { ...LOOK_BASE, style: 'hood', skin: '#e0a982', cloth: '#1f1e24', acc: '#ff4d2e', glasses: false, pierce: true, phones: true }
+export const GUEST_LOOK = { ...LOOK_BASE, style: 'beanie', skin: '#c68863', cloth: '#23402f', acc: '#f0d64a', glasses: true, pierce: false, phones: false }
 
 export const DEFAULTS = {
   host: HOST_LOOK,
@@ -17,7 +21,9 @@ export const DEFAULTS = {
 
   bg: 'basement',       // basement | stage | dark | green
   fmt: 'h',             // h = 16:9, v = 9:16 (Shorts)
-  scene: 'auto',        // auto | solo | duo — „auto“ показва госта, щом пътечката „Интервю“ има звук
+  scene: 'auto',        // auto | solo | duo — „auto“ показва всяка кукла, щом гласът ѝ има звук; duo — всички
+  // още кукли (до 4 общо): слот 3 и слот 4 — { look, name } или null
+  more: [null, null],
   grain: true,
   scan: true,
   recf: false,
@@ -29,8 +35,17 @@ export const DEFAULTS = {
   guestName: 'Ива Петрова',             // примерно име
   guestRole: 'вокал · Мъртво вълнение', // примерен текст
   lower: true,          // лентата с надписи в началото (после я движи пътечката „Кукловод“)
-  // кои надписи се виждат (отметките до полетата)
-  show: { channel: true, wall: true, band: true, info: true, guestName: true, guestRole: true },
+  // кое се вижда: надписите (отметките до полетата), плакатите, лентата, винетката, всяка кукла
+  show: {
+    channel: true, wall: true, band: true, info: true, guestName: true, guestRole: true,
+    posters: true, lower: true, vignette: true, host: true, guest: true, p3: true, p4: true
+  },
+  // местене и размер на всеки елемент в кадъра: id → { dx, dy (дял от ширината/височината), s (мащаб) }
+  tf: {},
+  // цветове на надписите ('' — автоматично, по акцента на водещия)
+  colors: { logoBg: '', logoInk: '', logoBar: '', neon: '', lowerBg: '', lowerInk: '', subBg: '', subInk: '' },
+  // снимки и видео в кадъра: [{ id, file, kind: image|video, slot: bg|tl|tr|bl|br|c, size, opacity, frame, dim, show }]
+  media: [],
 
   // водещият в ъгъла (картина в картината)
   pip: false,           // в началото на епизода (после го движи пътечката „Кукловод“ — клавиш P)
@@ -45,17 +60,21 @@ export const DEFAULTS = {
   // устни: за всеки глас поотделно (нагласят се с „Калибрирай“)
   lip: {
     narr: { gain: 1.2, gate: 0.012 },
-    intv: { gain: 1.2, gate: 0.012 }
+    intv: { gain: 1.2, gate: 0.012 },
+    v3: { gain: 1.2, gate: 0.012 },
+    v4: { gain: 1.2, gate: 0.012 }
   },
 
   // клипове на всяка пътечка: { id, file, start, in, out, fin, fout } (сек) — виж clips.js
-  tracks: { music: [], narr: [], intv: [] },
+  tracks: { music: [], narr: [], intv: [], v3: [], v4: [] },
 
   // пулт: сила, заглушен; offset — къде пада първият клип в празна пътечка (шаблонът „Ревю“)
   mix: {
     music: { vol: 0.7, offset: 0, mute: false },
     narr: { vol: 1, offset: 0, mute: false },
-    intv: { vol: 1, offset: 0, mute: false }
+    intv: { vol: 1, offset: 0, mute: false },
+    v3: { vol: 1, offset: 0, mute: false },
+    v4: { vol: 1, offset: 0, mute: false }
   },
   duck: true,           // приглушава музиката, докато някой говори
   nod: 0.5              // кимане с ритъма: 0 = нищо, 1 = хедбенг
@@ -70,6 +89,12 @@ export const PREF_DEFAULTS = {
   marker: true,         // показва коя кукла управляваш (само в прегледа)
   midiMap: {},          // 'note:60' → 'exp:smile'
   presets: [],          // [{ name, look }]
+  mode: 'build',        // build — монтаж; live — на живо (запомня се)
+  // на живо: микрофон за всяка кукла — id на устройство, '' (по подразбиране) или 'off'
+  mics: { host: '', guest: 'off', p3: 'off', p4: 'off' },
+  liveKeep: true,       // на живо: гласът и действията остават в епизода (за монтаж после)
+  liveMusic: true,      // на живо: музиката от пътечката свири по време на записа
+  liveMonitor: false,   // на живо: чуваш се в слушалките
   welcomed: false
 }
 
@@ -96,6 +121,8 @@ const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) }
 /** Настройки на епизода — рендърът ги чете на всеки кадър. */
 // клиповете идват само от отворения епизод (звукът е в IndexedDB, не в localStorage)
 export const S = reactive(merge(DEFAULTS, { ...read('ug-puppeteer-2'), tracks: undefined }))
+export const sVer = { v: 0 } // расте при всяка промяна на S (за кеша на изгледа във времето)
+watch(S, () => { sVer.v++ }, { deep: true, flush: 'sync' })
 watch(S, () => write('ug-puppeteer-2', S), { deep: true })
 
 /** Заменя всички настройки (при отваряне на епизод или шаблон). */
@@ -115,7 +142,7 @@ export const ui = reactive({
   dragging: false,      // влачи се файл над прозореца
   timeline: true,       // лентата отдолу е разгъната
   panel: true,          // панел на кукловода (ляво, по подразбиране отворен)
-  ch: { music: emptyCh(), narr: emptyCh(), intv: emptyCh() },
+  ch: { music: emptyCh(), narr: emptyCh(), intv: emptyCh(), v3: emptyCh(), v4: emptyCh() },
   waveVer: 0,           // расте, когато се появи нова вълнова форма
   imgVer: 0,            // расте, когато се зареди снимка
   status: '',           // кратък ред под лентата
@@ -144,9 +171,18 @@ export const ui = reactive({
   snap: null,           // време, към което се е „залепил“ влаченият клип (за водещата линия)
   tl: { from: 0, len: 30, fit: true }, // видимата част от лентата (сек); fit — побира целия епизод
 
+  // режим: build — монтаж (лента, клипове, дубли); live — запис на живо с микрофон (P.mode го помни)
+  mode: P.mode === 'live' ? 'live' : 'build',
+  // на живо: кой микрофон е включен, нива, запис
+  live: { on: { host: false, guest: false, p3: false, p4: false }, rec: false, paused: false, keep: true, devices: [] },
+
+  // редактор на кадъра: E — избираш елемент върху сцената, местиш го и му сменяш размера
+  edit: false,
+  elSel: '',            // id на избрания елемент (logo, neon, lower, host, guest, p3, p4, media:…)
+
   // кукловод
-  puppet: 'host',       // коя кукла управляваш: host | guest
-  exp: { host: 'calm', guest: 'calm' },
+  puppet: 'host',       // коя кукла управляваш: host | guest | p3 | p4
+  exp: { host: 'calm', guest: 'calm', p3: 'calm', p4: 'calm' },
   gaze: 'auto',         // auto | camera | partner
   hb: false,            // хедбенг (и двете кукли)
   lower: true,          // лентата с надписи в момента
@@ -155,6 +191,10 @@ export const ui = reactive({
 
   // епизод
   episode: { id: '', name: '', saved: true },
+
+  // галерия с водещи: target — id на куклата, чиято визия сменяш, или 'new' за нова кукла
+  gallery: { open: false, target: '' },
+  photoPuppet: { open: false, target: '' }, // водещ от снимка (target — както при галерията)
 
   // прозорци
   dlg: { welcome: false, episodes: false, thumb: false, help: false, midi: false, account: false },
@@ -168,7 +208,52 @@ export const ui = reactive({
 })
 
 /** Нереактивни данни по време на работа. */
-export const rt = { recStart: 0, clean: false } // clean — кадър без лента (за миниатюра)
+export const rt = { recStart: 0, clean: false, liveRec: null, livePause: null } // clean — кадър без лента (за миниатюра); liveRec/livePause — запис на живо (live.js)
 
 export const isDemo = () => Object.values(ui.ch).every(c => c.kind === 'none')
-export const isDuo = () => S.scene === 'duo' || (S.scene === 'auto' && ui.ch.intv.kind !== 'none')
+
+/* ---------- състав: водещ, гост и още до две кукли ---------- */
+
+export const PUPPET_IDS = ['host', 'guest', 'p3', 'p4']
+export const voiceOf = id => VOICES[PUPPET_IDS.indexOf(id)] || 'narr'
+
+/** Всички кукли в епизода: [{ id, voice, look, name }]. src — настройките (или изгледът в момент от времето). */
+export function cast (src = S) {
+  const list = [
+    { id: 'host', voice: 'narr', look: src.host, name: '' },
+    { id: 'guest', voice: 'intv', look: src.guest, name: src.guestName }
+  ]
+  src.more.forEach((m, i) => { if (m?.look) list.push({ id: PUPPET_IDS[i + 2], voice: VOICES[i + 2], look: m.look, name: m.name || '' }) })
+  return list
+}
+
+/**
+ * Кои кукли са в кадъра: соло — само водещият; „всички“ — всички; авто — водещият + всеки, чийто глас има звук.
+ * Скритите в „Елементи“ не се показват.
+ */
+export function visibleCast (src = S) {
+  const all = cast(src).filter(c => src.show?.[c.id] !== false)
+  if (src.scene === 'solo') return all.filter(c => c.id === 'host')
+  if (src.scene === 'duo') return all
+  if (ui.mode === 'live') return all.filter(c => c.id === 'host' || ui.live.on[c.id])
+  return all.filter(c => c.id === 'host' || ui.ch[c.voice]?.kind !== 'none')
+}
+export const isDuo = () => visibleCast().length > 1
+
+/** Нова кукла в първия свободен слот (3 или 4). Връща id или ''. Показва всички, за да се види веднага. */
+export function addPuppet (look) {
+  const i = S.more.findIndex(m => !m)
+  if (i < 0) return ''
+  S.more[i] = { look: JSON.parse(JSON.stringify(look)), name: '' }
+  if (S.scene === 'auto') S.scene = 'duo'
+  return PUPPET_IDS[i + 2]
+}
+
+/** Маха кукла 3 или 4 (звукът в пътечката ѝ се маха от извикващия). */
+export function removePuppet (id) {
+  const i = PUPPET_IDS.indexOf(id) - 2
+  if (i < 0) return
+  S.more[i] = null
+  if (ui.puppet === id) ui.puppet = 'host'
+}
+export const lookOf = (id, src = S) => cast(src).find(c => c.id === id)?.look

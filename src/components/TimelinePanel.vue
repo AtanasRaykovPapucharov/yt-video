@@ -24,8 +24,7 @@
       </div>
 
       <TrackLane id="music" icon="music_note" :from="from" :len="len" @seek="seekTo" />
-      <TrackLane id="narr" :sub="t('track.host')" icon="record_voice_over" voice :from="from" :len="len" @seek="seekTo" />
-      <TrackLane id="intv" :sub="t('track.guest')" icon="forum" voice :from="from" :len="len" @seek="seekTo" />
+      <TrackLane v-for="c in lanesList" :id="c.voice" :key="c.voice" :sub="c.sub" :icon="c.icon" voice :from="from" :len="len" @seek="seekTo" />
       <PerfLane :from="from" :len="len" @seek="seekTo" />
 
       <!-- лента за превъртане, когато е приближено -->
@@ -45,7 +44,7 @@ import { ref, computed, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
 import TrackLane from '@/components/TrackLane.vue'
 import TransportBar from '@/components/TransportBar.vue'
 import PerfLane from '@/components/PerfLane.vue'
-import { ui } from '@/host/settings.js'
+import { ui, cast } from '@/host/settings.js'
 import { position, seek, isPlaying } from '@/host/mixer.js'
 import { zoom, zoomIn, zoomOut, fit, scrollBy, scrollTo, follow, fitLen, MIN_LEN } from '@/host/viewport.js'
 import { useI18n } from 'vue-i18n'
@@ -54,6 +53,13 @@ import { useI18n } from 'vue-i18n'
 defineProps({ bar: { type: Boolean, default: true } })
 
 const { t } = useI18n()
+// по една гласова пътечка за всяка кукла
+const ICONS = ['record_voice_over', 'forum', 'interpreter_mode', 'interpreter_mode']
+const lanesList = computed(() => cast().map((c, i) => ({
+  voice: c.voice,
+  icon: ICONS[i],
+  sub: c.id === 'host' ? t('track.host') : c.id === 'guest' ? t('track.guest') : t('pp.puppetN', { n: c.id.slice(1) }).toLowerCase()
+})))
 const lanes = useTemplateRef('lanes')
 const ruler = useTemplateRef('ruler')
 const busy = computed(() => ui.recording || ui.countdown > 0)

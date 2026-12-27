@@ -8,6 +8,8 @@ import PuppeteerPanel from '@/components/PuppeteerPanel.vue'
 import PerfLane from '@/components/PerfLane.vue'
 import TrackLane from '@/components/TrackLane.vue'
 import SettingsPanel from '@/components/SettingsPanel.vue'
+import ElementsPanel from '@/components/ElementsPanel.vue'
+import LivePanel from '@/components/LivePanel.vue'
 import { ui, S, P } from '@/host/settings.js'
 import { setEvents } from '@/host/performance.js'
 import { clearAll } from '@/host/mixer.js'
@@ -150,6 +152,42 @@ describe('SettingsPanel', () => {
     expect(w.text()).toContain('Settings')
     expect(w.text()).toContain('Puppets')
     expect(P.lang).toBe('en')
+  })
+})
+
+describe('ElementsPanel', () => {
+  it('всеки елемент има ключ за показване; преместеният — бутон за връщане', async () => {
+    S.tf = { logo: { dx: 0.1, dy: 0, s: 1.5 } }
+    S.show.wall = true
+    const w = mount(ElementsPanel)
+    expect(w.text()).toContain('Лого на канала')
+    expect(w.text()).toContain('Неонов надпис')
+    expect(w.text()).toContain('150%')
+    const neon = w.findAll('[role="switch"]').find(x => (x.attributes('aria-label') || '').includes('Неонов надпис'))
+    await neon.trigger('click')
+    expect(S.show.wall).toBe(false)
+    await btn(w, 'Върни мястото и размера').trigger('click')
+    expect(S.tf.logo).toBeUndefined()
+    S.show.wall = true
+  })
+  it('щракване на име избира елемента на сцената', async () => {
+    const w = mount(ElementsPanel)
+    await w.findAll('.el-name').find(b => b.text().includes('Лента с надписи')).trigger('click')
+    expect(ui.edit).toBe(true)
+    expect(ui.elSel).toBe('lower')
+    ui.edit = false; ui.elSel = ''
+  })
+})
+
+describe('LivePanel', () => {
+  it('карта с микрофон за всяка кукла; без микрофон подсказва', async () => {
+    S.more = [null, null]
+    const w = mount(LivePanel)
+    expect(w.findAll('.mic:not(.add)')).toHaveLength(2)
+    expect(w.text()).toContain('Включи микрофона на поне една кукла')
+    expect(btn(w, 'Запис на живо')).toBeTruthy()
+    expect(btn(w, 'Включи микрофона: Водещ')).toBeTruthy()
+    w.unmount()
   })
 })
 
