@@ -15,6 +15,22 @@
     <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16x16.png">
     <link rel="icon" type="image/ico" href="favicon.ico">
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-icon-180x180.png">
+      <!-- Game Book Hub: официалният адрес е https://gamebookhub.com/ynderground/ -->
+    <link rel="canonical" href="https://gamebookhub.com/ynderground/" />
+    <meta property="og:url" content="https://gamebookhub.com/ynderground/" />
+    <meta property="og:image" content="https://gamebookhub.com/og/ynderground.jpg" />
+    <script>
+      // пазачът (middleware.js) слага ?gbh_c=1 при пренасочване от служебния адрес – махаме го от адреса
+      ;(function () {
+        try {
+          var u = new URL(location.href)
+          if (u.searchParams.has('gbh_c')) {
+            u.searchParams.delete('gbh_c')
+            history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+          }
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <!-- quasar:entry-point -->

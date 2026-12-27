@@ -2,6 +2,7 @@
   <q-layout view="hHh LpR fFf">
     <q-header class="ug-head">
       <q-toolbar class="q-py-sm">
+        <HubBack />
         <div class="logo" aria-hidden="true">Ъ</div>
         <q-toolbar-title class="display ttl">
           Ъндърграунд кукловод
@@ -24,6 +25,7 @@
 </template>
 
 <script setup>
+import HubBack from '../components/HubBack.vue'
 import { onBeforeUnmount } from 'vue'
 import HostSettings from '@/components/HostSettings.vue'
 import { ui } from '@/host/settings.js'

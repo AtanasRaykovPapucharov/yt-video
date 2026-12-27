@@ -2,6 +2,7 @@
   <q-layout view="hHh lpR lFr" class="studio">
     <q-header class="ug-head">
       <q-toolbar class="tb">
+        <HubBack />
         <!-- ляво: епизодът -->
         <div class="side left">
           <!-- настройките: бутонът е вляво от логото, чекмеджето се отваря отляво -->
@@ -118,6 +119,7 @@
 </template>
 
 <script setup>
+import HubBack from '../components/HubBack.vue'
 import { computed, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
