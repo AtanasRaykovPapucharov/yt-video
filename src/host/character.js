@@ -46,7 +46,7 @@ function headTransform (ctx, st) {
   ctx.translate(st.headX, st.headY)
   ctx.translate(0, 110)
   ctx.rotate(st.tilt)
-  ctx.scale(1, 1 - st.squash)
+  ctx.scale(1 - Math.abs(st.yaw || 0) * 0.05, 1 - st.squash) // обърната глава изглежда малко по-тясна
   ctx.translate(0, -110)
 }
 
@@ -67,9 +67,10 @@ export function drawHost (ctx, st, look, t, pos) {
   ctx.lineCap = 'round'
   ctx.strokeStyle = OUT
 
+  const bx = st.bodyX || 0
   if (S.body !== 'none') {
     ctx.save()
-    ctx.translate(0, br * 0.5 + st.bodyY)
+    ctx.translate(bx, br * 0.5 + st.bodyY)
     body(ctx, S, c)
     ctx.restore()
   }
@@ -86,7 +87,7 @@ export function drawHost (ctx, st, look, t, pos) {
   // --- врат, слушалки, връзки
   if (S.body !== 'none') {
     ctx.save()
-    ctx.translate(0, br * 0.5 + st.bodyY)
+    ctx.translate(bx * 0.6, br * 0.5 + st.bodyY)
     neck(ctx, S, face)
     ctx.restore()
   }
@@ -229,11 +230,12 @@ function drawHead (ctx, st, S, face, t) {
       ctx.beginPath(); ctx.arc(s * 88, -108, 20, 0, TAU); ctx.fillStyle = shade(face, -0.3); ctx.fill()
     }
   } else {
+    const ex = -(st.yaw || 0) * 7 // обърната глава: ушите отиват на обратната страна
     for (const s of [-1, 1]) {
-      ctx.beginPath(); ctx.ellipse(s * 108, 8, 17, 27, 0, 0, TAU)
+      ctx.beginPath(); ctx.ellipse(s * 108 + ex, 8, 17, 27, 0, 0, TAU)
       ctx.fillStyle = face; ctx.fill(); ctx.lineWidth = 5; ctx.stroke()
       if (!mask) {
-        ctx.beginPath(); ctx.ellipse(s * 110, 10, 7, 14, 0, 0, TAU)
+        ctx.beginPath(); ctx.ellipse(s * 110 + ex, 10, 7, 14, 0, 0, TAU)
         ctx.strokeStyle = shade(skin, -0.3); ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = OUT
       }
     }
@@ -258,9 +260,12 @@ function drawHead (ctx, st, S, face, t) {
   g.addColorStop(0, shade(face, 0.12)); g.addColorStop(1, shade(face, -0.18))
   ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 5; ctx.stroke()
 
-  // геометрия на устата
-  const w = 30 + st.wide * 16 + E.smile * 8 - E.mouth * 16 - open * 0.08
+  // геометрия на устата („о“ — по-тясна и по-висока)
+  const round = st.round || 0
+  const w = (30 + st.wide * 16 + E.smile * 8 - E.mouth * 16 - open * 0.08) * (1 - round * 0.3)
   const my = 66
+  const lidCol = S.paint === 'corpse' ? '#0c0b0b' : mask ? skin : face
+
 
   if (mask) { // плетена маска с отвори за очите и устата
     ctx.save()
@@ -281,6 +286,11 @@ function drawHead (ctx, st, S, face, t) {
   if (S.head === 'dog') dogFace(ctx, st, S, face, t)
   if (S.beard && !animal && !mask) beard(ctx, S, open)
 
+  // обърната глава: очите, носът и устата се изместват натам (обем без 3D)
+  const fx = (st.yaw || 0) * 14
+  ctx.save()
+  ctx.translate(fx, 0)
+
   // руменина при усмивка
   if (E.smile > 0.3 && !mask && S.paint !== 'corpse') {
     ctx.fillStyle = `rgba(255,80,80,${0.16 * E.smile})`
@@ -297,8 +307,9 @@ function drawHead (ctx, st, S, face, t) {
     ctx.stroke(); ctx.strokeStyle = OUT
   }
 
-  // очи или тъмни очила
-  const eo = clamp(E.eye * (1 - st.blink), 0, 1.4)
+  // очи или тъмни очила (миганието е клепач, а не сплескване на окото)
+  const eo = clamp(E.eye, 0, 1.4)
+  const squint = clamp((E.smile - 0.4) * 0.4, 0, 0.24) // усмивка → долният клепач се вдига
   if (S.glasses && !animal) {
     for (const s of [-1, 1]) {
       rr(ctx, s * 44 - 37, -36, 74, 48, 15); ctx.fillStyle = '#0b0b0d'; ctx.fill(); ctx.lineWidth = 5; ctx.stroke()
@@ -310,7 +321,10 @@ function drawHead (ctx, st, S, face, t) {
     ctx.moveTo(-81, -22); ctx.lineTo(-106, -18); ctx.moveTo(81, -22); ctx.lineTo(106, -18)
     ctx.stroke()
   } else {
-    for (const s of [-1, 1]) eye(ctx, st, s * 44, -8, eo, S.head === 'cat' ? 'slit' : S.paint === 'corpse' ? 'pale' : '')
+    for (const s of [-1, 1]) {
+      const lc = S.head === 'dog' && s < 0 ? S.hair : lidCol // кучето: клепачът на окото с петното е с цвета на петното
+      eye(ctx, st, s * 44, -8, eo, S.head === 'cat' ? 'slit' : S.paint === 'corpse' ? 'pale' : '', st.blink, lc, squint, E.eye)
+    }
   }
 
   // вежди: E.brow > 0 → намръщен, < 0 → вдигнати
@@ -327,7 +341,8 @@ function drawHead (ctx, st, S, face, t) {
     ctx.strokeStyle = '#d7d7dc'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.strokeStyle = OUT
   }
 
-  // нос
+  // нос (най-изпъкналият — измества се най-много)
+  ctx.save(); ctx.translate(fx * 0.4, 0)
   if (S.head === 'dog') {
     dogNose(ctx)
   } else if (animal) {
@@ -360,17 +375,18 @@ function drawHead (ctx, st, S, face, t) {
     ctx.strokeStyle = OUT
   }
 
+  ctx.restore() // носът
+
   if (S.head === 'cat') {
     // затворена уста — самото „w“ под носа; отворена — малка уста точно под него
-    if (open >= 8) mouth(ctx, open * 0.8, w * 0.7, E.smile, 56, '')
+    if (open >= 8) mouth(ctx, open * 0.8, w * 0.7, E.smile, 56, '', round)
   } else {
-    mouth(ctx, open, w, E.smile, my, S.paint === 'lips' ? S.acc : S.paint === 'corpse' ? '#0c0b0b' : '')
+    mouth(ctx, open, w, E.smile, my, S.paint === 'lips' ? S.acc : S.paint === 'corpse' ? '#0c0b0b' : '', round)
   }
-  if (S.head === 'dog') {
-    // доволно куче: езикът навън
-    if (E.smile > 0.5 && open < 14) dogTongue(ctx, my + open * 0.4)
-    dogEars(ctx, st, S, t)
-  }
+  // доволно куче: езикът навън
+  if (S.head === 'dog' && E.smile > 0.5 && open < 14) dogTongue(ctx, my + open * 0.4)
+  ctx.restore() // чертите на лицето
+  if (S.head === 'dog') dogEars(ctx, st, S, t)
   headwear(ctx, st, S)
 }
 
@@ -444,7 +460,7 @@ function dogTongue (ctx, y) {
 function dogEars (ctx, st, S, t) {
   for (const s of [-1, 1]) {
     // люлеене и подскачане — огледално; наклонът на главата — еднакво за двете (висят надолу)
-    const swing = Math.sin(t * 1.4 + s) * 0.035 + st.kick * 0.3 + clamp(Math.abs(st.headX) * 0.003, 0, 0.1)
+    const swing = Math.sin(t * 1.4 + s) * 0.035 + st.kick * 0.3 + clamp(Math.abs(st.headX) * 0.003, 0, 0.1) + (st.hair || 0) * 0.8 // + инерцията на главата
     ctx.save()
     ctx.translate(s * 80, -104)
     ctx.rotate(s * swing - st.tilt * 0.8)
@@ -464,8 +480,12 @@ function dogEars (ctx, st, S, t) {
   }
 }
 
-function eye (ctx, st, x, y, o, kind) {
-  if (o < 0.15) { // затворено
+/**
+ * Око. o — колко е отворено по изражение (изненада > 1, присвито < 1).
+ * lid — горният клепач (мигане, 0…1), low — долният (усмивка), lidCol — цветът на клепача.
+ */
+function eye (ctx, st, x, y, o, kind, lid = 0, lidCol = '', low = 0, wide = 1) {
+  if (o < 0.15 || lid > 0.72) { // затворено (последната част от миганието — направо черта)
     ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x - 25, y); ctx.quadraticCurveTo(x, y + 7, x + 25, y); ctx.stroke()
     return
   }
@@ -473,18 +493,30 @@ function eye (ctx, st, x, y, o, kind) {
   ctx.save()
   ctx.beginPath(); ctx.ellipse(x, y, 25, ry, 0, 0, TAU); ctx.fillStyle = kind === 'slit' ? '#d6e85a' : '#fbf7f0'; ctx.fill(); ctx.clip()
   const ix = x + st.lookX * 9, iy = y + st.lookY * 6
+  const pr = 6 * clamp(1.3 - wide * 0.3, 0.75, 1.1) // изненада → по-малки зеници
   if (kind === 'slit') {
-    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(ix, iy, 5, 15, 0, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(ix, iy, 5 * pr / 6, 15, 0, 0, TAU); ctx.fill()
   } else {
     ctx.fillStyle = kind === 'pale' ? '#9fb4c4' : '#5a3b24'; ctx.beginPath(); ctx.arc(ix, iy, 12, 0, TAU); ctx.fill()
-    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ix, iy, 6, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ix, iy, pr, 0, TAU); ctx.fill()
   }
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ix - 4, iy - 4, 3.5, 0, TAU); ctx.fill()
+  if (lidCol && lid > 0.02) { // горният клепач слиза отгоре
+    const ly = y - ry + 2 * ry * lid
+    ctx.fillStyle = lidCol; ctx.fillRect(x - 27, y - ry - 2, 54, ly - y + ry + 2)
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - 26, ly); ctx.quadraticCurveTo(x, ly + 6, x + 26, ly); ctx.stroke()
+  }
+  if (lidCol && low > 0.02) { // долният клепач се вдига (усмивка)
+    const ly = y + ry - 2 * ry * low
+    ctx.fillStyle = lidCol; ctx.fillRect(x - 27, ly, 54, y + ry - ly + 2)
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 26, ly + 2); ctx.quadraticCurveTo(x, ly - 5, x + 26, ly + 2); ctx.stroke()
+  }
   ctx.restore()
   ctx.beginPath(); ctx.ellipse(x, y, 25, ry, 0, 0, TAU); ctx.lineWidth = 4.5; ctx.stroke()
 }
 
-function mouth (ctx, h, w, smile, my, lips) {
+function mouth (ctx, h, w, smile, my, lips, round = 0) {
+  h *= 1 + round * 0.18 // „о“ — малко по-висока
   const cy = my - smile * 9
   if (h < 2.5) { // затворена — линия, извита според изражението
     ctx.lineWidth = lips ? 9 : 5; if (lips) ctx.strokeStyle = lips
@@ -720,8 +752,9 @@ export function previewState (t, seed = 0) {
   const talk = Math.max(0, Math.sin(t * 11 + seed * 3) * Math.sin(t * 1.3 + seed)) * (Math.sin(t * 0.5 + seed) > -0.3 ? 1 : 0)
   const bt = (t + seed * 0.7) % 3.4
   return {
-    mouth: talk * 0.8, wide: 0.5, blink: bt < 0.16 ? Math.sin(bt / 0.16 * Math.PI) : 0, kick: 0,
-    lookX: Math.sin(t * 0.4 + seed) * 0.5, lookY: 0, headX: Math.sin(t * 0.6 + seed) * 3, headY: talk * 4,
+    mouth: talk * 0.8, wide: 0.5, round: 0, blink: bt < 0.16 ? Math.sin(bt / 0.16 * Math.PI) : 0, kick: 0,
+    lookX: Math.sin(t * 0.4 + seed) * 0.5, lookY: 0, yaw: Math.sin(t * 0.4 + seed - 0.4) * 0.3,
+    headX: Math.sin(t * 0.6 + seed) * 3 + Math.sin(t * 0.4 + seed - 0.4) * 3, headY: talk * 4, bodyX: 0,
     tilt: Math.sin(t * 0.7 + seed) * 0.04, squash: 0, hair: Math.sin(t * 1.3) * 0.03, bodyY: 0,
     exp: { brow: 0, browY: 0, smile: 0.2 + 0.4 * Math.max(0, Math.sin(t * 0.3 + seed)), eye: 1, mouth: 0 }
   }

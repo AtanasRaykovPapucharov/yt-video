@@ -47,7 +47,7 @@ beforeEach(async () => {
   cloud = await import('@/host/cloud.js')
   ui = (await import('@/host/settings.js')).ui
   ui.cloud.user = null
-  cloud.initCloud()
+  await cloud.initCloud()
   sb.st.authCb('SIGNED_IN', { user: { id: 'u1', email: 'mc@example.com' } })
 })
 

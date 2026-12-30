@@ -149,8 +149,9 @@ export function drawPhotoHead (ctx, st, look, t) {
   ctx.save()
   ctx.scale(s, s)
   // обръщане към погледа: малко отместване и стесняване
-  ctx.translate(st.lookX * 6, 0)
-  ctx.scale(1 - Math.abs(st.lookX) * 0.05, 1)
+  const yaw = st.yaw ?? st.lookX * 0.6
+  ctx.translate(yaw * 10, 0)
+  ctx.scale(1 - Math.abs(yaw) * 0.08, 1)
 
   const x0 = -cut.w / 2, y0 = cut.oy - cut.h / 2
   const [mx, my, mw] = cut.mouth

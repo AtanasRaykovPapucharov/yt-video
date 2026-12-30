@@ -30,6 +30,8 @@ export async function startEpisode (page, tpl = 'Разказ', name = 'Тест
   await page.getByLabel('Име на епизода').fill(name)
   await page.getByRole('button', { name: 'Започни', exact: true }).click()
   await expect(page.locator('.ep-name')).toHaveText(name)
+  // докато прозорецът се затваря, клавишите още отиват при него
+  await expect(page.getByText('Здрасти! Какво правим днес?')).toBeHidden()
 }
 
 export const resetCloud = () => fetch('http://127.0.0.1:54399/__reset', { method: 'POST' })

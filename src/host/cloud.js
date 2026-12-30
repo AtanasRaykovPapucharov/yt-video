@@ -5,7 +5,7 @@
 //   таблица public.episodes      — настройки, пътечка „Кукловод“, описание на файловете
 //   хранилище audio/<user>/<епизод>/<файл> — звуковите файлове (клиповете са в settings.tracks)
 //   Достъпът е само до собствените редове и папка (RLS) — supabase/migrations/0001_init.sql
-import { createClient } from '@supabase/supabase-js'
+// Библиотеката на Supabase (~180 KB) се зарежда чак когато облакът е настроен — без него не тежи нищо.
 import { ui } from './settings.js'
 
 const URL_ = import.meta.env.UG_SUPABASE_URL || ''
@@ -13,17 +13,26 @@ const KEY_ = import.meta.env.UG_SUPABASE_KEY || ''
 const BUCKET = 'audio'
 
 let sb = null
+let ready = null // обещание: клиентът е създаден
 const remote = {}  // id на епизод → { updated, files } — последното, което знаем за облака
 
 export const cloudConfigured = () => !!(URL_ && KEY_)
 export const client = () => sb
 
 export function initCloud () {
-  if (!cloudConfigured() || sb) return
-  sb = createClient(URL_, KEY_, {
-    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  if (!cloudConfigured()) return Promise.resolve()
+  if (ready) return ready
+  ui.cloud.enabled = true // бутонът „Облак“ се показва веднага, клиентът идва след малко
+  ready = import('@supabase/supabase-js').then(({ createClient }) => {
+    sb = createClient(URL_, KEY_, {
+      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    })
+    listen()
   })
-  ui.cloud.enabled = true
+  return ready
+}
+
+function listen () {
   sb.auth.onAuthStateChange((event, session) => {
     const u = session?.user
     ui.cloud.user = u ? { id: u.id, email: u.email || '' } : null
@@ -47,6 +56,7 @@ function fail (e) {
 
 /** Праща имейл с линк за вход (и 6-цифрен код, ако шаблонът в Supabase го съдържа). */
 export async function sendLink (email) {
+  await ready
   const { error } = await sb.auth.signInWithOtp({
     email,
     options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true }
@@ -55,11 +65,13 @@ export async function sendLink (email) {
 }
 
 export async function verifyCode (email, token) {
+  await ready
   const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' })
   if (error) throw error
 }
 
 export async function signOut () {
+  await ready
   await sb.auth.signOut()
   ui.cloud.user = null
 }
@@ -128,6 +140,7 @@ export async function pushEpisode (ep, files) {
 
 /** Сваля епизод: { ep, blobs: { k: { blob, name } } } */
 export async function pullEpisode (id) {
+  await ready
   const { data, error } = await sb.from('episodes').select('*').eq('id', id).single()
   if (error) fail(error)
   const blobs = {}

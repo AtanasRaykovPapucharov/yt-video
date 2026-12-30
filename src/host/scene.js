@@ -102,6 +102,21 @@ export function buildBackground (S, W, H, k, photoAt = () => null) {
   return c
 }
 
+/* ---------- готови „спрайтове“ (рисуват се веднъж, после само се копират — много по-бързо) ---------- */
+
+const sprites = new Map()
+function sprite (key, w, h, draw) {
+  let c = sprites.get(key)
+  if (!c) {
+    if (sprites.size > 40) sprites.clear() // смяна на цветове/текст — старите не трупат памет
+    c = document.createElement('canvas')
+    c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h))
+    draw(c.getContext('2d'), c.width, c.height)
+    sprites.set(key, c)
+  }
+  return c
+}
+
 /**
  * Живите части на фона.
  * fx = { acc, beat (0..1 импулс на удара), level (сила на музиката/говора), cx, cy (център на кадъра), duo }
@@ -109,36 +124,86 @@ export function buildBackground (S, W, H, k, photoAt = () => null) {
 export function drawLiveBackground (ctx, S, fx, t, W, H, k) {
   if (S.bg === 'basement') {
     glow(ctx, fx.cx, fx.cy, 470 * k, fx.acc, 0.1 + fx.level * 0.08 + fx.beat * 0.12)
+    dust(ctx, fx, t, W, H, k)
     if (S.show.wall && S.wall.trim()) neon(ctx, S, fx, t, W, H, k)
   } else if (S.bg === 'stage') {
     beams(ctx, fx, t, W, H, k)
+    dust(ctx, fx, t, W, H, k)
   } else if (S.bg === 'dark') {
     glow(ctx, fx.cx, fx.cy, 420 * k, fx.acc, 0.14 + fx.beat * 0.1)
+    dust(ctx, fx, t, W, H, k)
   }
 }
 
+/**
+ * Мек кръг светлина: градиентът се рисува веднъж в пълен размер и после само се копира 1:1
+ * (копирането без мащаб е най-бързото, особено без видеокарта).
+ */
 function glow (ctx, x, y, r, col, a) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-  g.addColorStop(0, rgba(col, Math.min(1, a))); g.addColorStop(1, rgba(col, 0))
-  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  r = Math.round(r)
+  const c = sprite(`glow|${col}|${r}`, r * 2, r * 2, (g, w) => {
+    const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2)
+    gr.addColorStop(0, rgba(col, 1)); gr.addColorStop(1, rgba(col, 0))
+    g.fillStyle = gr; g.fillRect(0, 0, w, w)
+  })
+  ctx.save(); ctx.globalAlpha = Math.min(1, Math.max(0, a))
+  ctx.drawImage(c, Math.round(x - r), Math.round(y - r))
+  ctx.restore()
+}
+
+const frac = x => x - Math.floor(x)
+/** Прашинки, които бавно се носят нагоре в светлината (по-ярки с музиката). */
+function dust (ctx, fx, t, W, H, k) {
+  ctx.save(); ctx.fillStyle = '#fff3e6'
+  const R = 560 * k
+  for (let i = 0; i < 40; i++) {
+    const r1 = frac(Math.sin(i * 91.7) * 43758.5), r2 = frac(Math.sin(i * 12.9) * 9631.3), r3 = frac(Math.sin(i * 47.1) * 3121.7)
+    const x = r1 * W + Math.sin(t * (0.15 + r3 * 0.2) + i) * 46 * k
+    const y = H * 1.05 - frac(r2 + t * (0.006 + r3 * 0.012)) * H * 1.1
+    const d = Math.hypot(x - fx.cx, y - fx.cy) / R
+    if (d >= 1) continue
+    ctx.globalAlpha = (1 - d) * (0.22 + 0.16 * Math.sin(t * (0.9 + r2) + i * 2.3)) * (0.7 + fx.level * 0.6)
+    ctx.beginPath(); ctx.arc(x, y, (1.2 + r3 * 2.2) * k, 0, TAU); ctx.fill()
+  }
+  ctx.restore()
+}
+
+/** Неонът свети почти равно, с едва доловимо бръмчене, а от време на време премигва (по два пъти). */
+function neonFlicker (t) {
+  const p = frac(t / 7.3) // веднъж на ~7 сек — кратка повреда
+  if (p > 0.93) {
+    const q = (p - 0.93) / 0.07
+    return q < 0.2 || (q > 0.45 && q < 0.6) ? 0.25 : 0.85
+  }
+  return 0.93 + Math.sin(t * 61) * 0.035 + Math.sin(t * 17.3) * 0.025
 }
 
 function neon (ctx, S, fx, t, W, H, k) {
   const v = S.fmt === 'v', mid = v || fx.duo || fx.pip // водещият в ъгъла → неонът е в средата
   const x = mid ? W / 2 : W * 0.82
   const y = v ? H * 0.17 : fx.duo || fx.pip ? H * 0.15 : H * 0.22
-  const flick = (Math.sin(t * 13.1) + Math.sin(t * 7.3 + 1)) > 1.85 ? 0.3 : 1 // примигване
   const col = S.colors?.neon || fx.acc
   const f = fitFont(ctx, S.wall, 800, 58 * k, 'Unbounded, sans-serif', v ? W * 0.8 : W * (fx.duo ? 0.36 : 0.32))
+  // светещият надпис се рисува веднъж, вече завъртян (размазването на сянката е скъпо, а завъртяно копиране — бавно)
+  const blur = 34 * k, m = blur * 2.2
+  const img = sprite(`neon|${S.wall}|${f.size}|${col}|${k}`, f.w + m * 2, f.size * 1.4 + m * 2 + f.w * 0.06, (g, w, h) => {
+    g.translate(w / 2, h / 2); g.rotate(-0.05); g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.font = `800 ${f.size}px Unbounded, sans-serif`
+    g.shadowColor = col; g.shadowBlur = blur; g.lineWidth = 5 * k; g.strokeStyle = col
+    g.strokeText(S.wall, 0, 0); g.strokeText(S.wall, 0, 0) // два пъти — по-плътен ореол
+    g.shadowBlur = 10 * k; g.lineWidth = 1.6 * k; g.strokeStyle = '#fff3ee'
+    g.strokeText(S.wall, 0, 0)
+  })
+  const flick = neonFlicker(t)
   const draw = () => {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(-0.05)
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.font = `800 ${f.size}px Unbounded, sans-serif`
+    const ix = Math.round(x - img.width / 2), iy = Math.round(y - img.height / 2)
+    ctx.save()
     ctx.globalAlpha = flick
-    ctx.shadowColor = col; ctx.shadowBlur = (34 + fx.beat * 30) * k; ctx.lineWidth = 5 * k; ctx.strokeStyle = col
-    ctx.strokeText(S.wall, 0, 0)
-    ctx.shadowBlur = 10 * k; ctx.lineWidth = 1.6 * k; ctx.strokeStyle = '#fff3ee'
-    ctx.strokeText(S.wall, 0, 0)
+    ctx.drawImage(img, ix, iy)
+    if (fx.beat > 0.05 && flick > 0.5) { // ударът на музиката: ореолът грейва
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = fx.beat * 0.45
+      ctx.drawImage(img, ix, iy)
+    }
     ctx.restore()
   }
   // fx.wrap — местене/мащаб от редактора на кадъра (и кутийка за избор)
@@ -146,6 +211,7 @@ function neon (ctx, S, fx, t, W, H, k) {
   else draw()
 }
 
+/** Сценични прожектори: лъчите се люлеят и изсветляват с музиката. */
 function beams (ctx, fx, t, W, H, k) {
   ctx.save(); ctx.globalCompositeOperation = 'lighter'
   const n = 4, L = H * 1.15, spread = 170 * k
@@ -160,6 +226,6 @@ function beams (ctx, fx, t, W, H, k) {
     ctx.moveTo(-14 * k, 0); ctx.lineTo(14 * k, 0); ctx.lineTo(spread, L); ctx.lineTo(-spread, L); ctx.closePath(); ctx.fill()
     ctx.restore()
   }
-  glow(ctx, fx.cx, H * 0.86, 420 * k, fx.acc, 0.16 + fx.beat * 0.12)
   ctx.restore()
+  glow(ctx, fx.cx, H * 0.86, 420 * k, fx.acc, 0.16 + fx.beat * 0.12)
 }

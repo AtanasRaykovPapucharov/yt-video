@@ -3,8 +3,6 @@ import 'fake-indexeddb/auto'
 import { vi, beforeEach } from 'vitest'
 import { config } from '@vue/test-utils'
 import { createApp } from 'vue'
-import { Quasar, Notify, Dialog } from 'quasar'
-import { i18n, setLocale } from '@/i18n/index.js'
 
 /* ---------- Web Audio ---------- */
 class FakeNode { connect () { return this } disconnect () {} }
@@ -35,11 +33,17 @@ export class FakeAudioContext {
     return Promise.resolve({ duration: 4, sampleRate: sr, getChannelData: () => data })
   }
 }
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
+
+// тестовете за сървърната част (middleware.js) вървят в чист Node — там няма браузър за подготвяне
+const browser = typeof window !== 'undefined'
+if (browser) {
+const { Quasar, Notify, Dialog } = await import('quasar')
+const { i18n, setLocale } = await import('@/i18n/index.js')
 globalThis.AudioContext = FakeAudioContext
 window.AudioContext = FakeAudioContext
 
 /* ---------- Blob/File: тези на Node се клонират в IndexedDB (тези на jsdom — не) ---------- */
-import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 globalThis.Blob = window.Blob = NodeBlob
 globalThis.File = window.File = NodeFile
 
@@ -69,3 +73,4 @@ beforeEach(() => {
   globalThis.__bins = 0
   try { localStorage.clear() } catch { /* */ }
 })
+}

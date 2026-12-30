@@ -20,12 +20,16 @@ export const EXPRESSIONS = {
   angry: { brow: 0.38, browY: 7, smile: -0.8, eye: 0.82, mouth: 0 }
 }
 
+const sp = (x = 0) => ({ x, v: 0 }) // пружина: положение и скорост
 const makePuppet = () => ({
-  mouth: 0, wide: 0.5, avg: 0.02, kick: 0, talk: 0,
+  mouth: 0, mouthT: 0, wide: 0.5, round: 0, avg: 0.02, kick: 0, talk: 0, quiet: 0,
   tilt: 0, tiltT: 0, nextTilt: 0,
   blink: 0, blinkAt: -9, nextBlink: 2 + Math.random() * 2,
-  lookX: 0, lookY: 0, lx: 0, ly: 0, nextLook: 1,
-  headX: 0, headY: 0, bodyY: 0, squash: 0, hair: 0, hbT: 0,
+  lookX: 0, lookY: 0, lx: 0, ly: 0, mx: 0, my: 0, nextLook: 1, nextMicro: 0, nextNod: 0,
+  headX: 0, headY: 0, hyBase: 0, yaw: 0, bodyX: 0, bodyY: 0, squash: 0, hair: 0, hbT: 0, hbAmp: 0, lastExp: 'calm',
+  // пружини: челюст, кимане, обръщане, наклон, коса, тяло и всяко поле на изражението
+  jaw: sp(), nod: sp(), yawS: sp(), tiltS: sp(), hairS: sp(), bodyS: sp(),
+  es: Object.fromEntries(Object.entries(EXPRESSIONS.calm).map(([key, v]) => [key, sp(v)])),
   exp: { ...EXPRESSIONS.calm }
 })
 const puppets = {} // id → състояние (уста, поглед, наклон…)
@@ -41,7 +45,7 @@ let S = SETTINGS
 let hits = [] // кутийките на елементите в кадъра (за избор със щракване): { id, x, y, w, h }
 let ov = null, octx = null // слой само за прегледа (не влиза във видеото)
 let lastLayout = null
-let bgCache = null, bgKey = '', grainP = [], scanP = null
+let bgCache = null, bgKey = '', grainP = []
 let raf = 0, last = 0
 const meters = {}
 
@@ -96,6 +100,24 @@ const lerp = (a, b, t) => a + (b - a) * t
 const lerpPos = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), k: lerp(a.k, b.k, t) })
 const ease = x => x * x * (3 - 2 * x)
 
+/* ---------- плавност, еднаква при 30, 60 и 120 кадъра в секунда ---------- */
+
+let DT = 1 / 60 // продължителност на текущия кадър (сек)
+/** Приближава goal: f — каква част от разстоянието се изминава за 1/60 сек. */
+const approach = (cur, goal, f, dt = DT) => cur + (goal - cur) * (1 - Math.pow(1 - f, dt * 60))
+/** Затихване: v·f за всеки 1/60 сек. */
+const decay = (v, f, dt = DT) => v * Math.pow(f, dt * 60)
+/** Пружина със затихване (s = { x, v }): лек отскок, като при истинско движение. Стъпки по 1/120 сек — стабилна и при бавен кадър. */
+function spring (s, goal, stiff, damp, dt = DT) {
+  const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n
+  for (let i = 0; i < n; i++) { s.v += (stiff * (goal - s.x) - damp * s.v) * h; s.x += s.v * h }
+  return s.x
+}
+/** Бавно, неповтарящо се „плуване“ (сбор от синусоиди с несъизмерими честоти) → -1…1. */
+const drift = (t, seed) => Math.sin(t * 0.31 + seed) * 0.55 + Math.sin(t * 0.73 + seed * 2.1) * 0.3 + Math.sin(t * 1.37 + seed * 0.7) * 0.15
+const easeOut = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3)
+const easeBack = x => { x = clamp(x, 0, 1); const c = 1.5; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2) }
+
 /**
  * Рамката на водещия в ъгъла: { x, y, w, h }.
  * Горе вляво се отмества под името на канала; при Shorts долу е над бутоните на YouTube.
@@ -131,8 +153,8 @@ const slots = {} // id → { x, y, k, vis } — текущото (плавно �
 
 function layout () {
   const vis = visibleCast(S), all = cast(S)
-  lay.duoT += ((vis.length > 1 ? 1 : 0) - lay.duoT) * 0.07
-  lay.pipT += ((ui.pip && vis.some(c => c.id === 'host') ? 1 : 0) - lay.pipT) * 0.09
+  lay.duoT = approach(lay.duoT, vis.length > 1 ? 1 : 0, 0.07)
+  lay.pipT = approach(lay.pipT, ui.pip && vis.some(c => c.id === 'host') ? 1 : 0, 0.09)
   const e = ease(lay.duoT), pe = ease(lay.pipT)
   const goals = new Map(seats(vis.length).map((g, i) => [vis[i].id, g]))
   const box = pipBox()
@@ -159,10 +181,13 @@ function layout () {
       if (c.id === 'host' && g) Object.assign(s, g)
     }
     if (g) {
-      s.x += (g.x - s.x) * 0.08; s.y += (g.y - s.y) * 0.08; s.k += (g.k - s.k) * 0.08
-      s.vis = Math.min(1, s.vis + 0.05)
-    } else if (s.vis > 0) { // излиза от кадъра към по-близкия край
-      s.x += ((s.x < W / 2 ? -0.4 : 1.4) * W - s.x) * 0.07
+      // влиза/мести се с пружина — с едва забележим отскок накрая
+      s.sx = s.sx || sp(s.x); s.sy = s.sy || sp(s.y); s.sk = s.sk || sp(s.k)
+      s.x = spring(s.sx, g.x, 34, 10.5); s.y = spring(s.sy, g.y, 34, 10.5); s.k = spring(s.sk, g.k, 34, 10.5)
+      s.vis = Math.min(1, s.vis + DT * 3)
+    } else if (s.vis > 0) { // излиза от кадъра към по-близкия край (ускорява се)
+      s.x = approach(s.x, (s.x < W / 2 ? -0.4 : 1.4) * W, 0.07)
+      if (s.sx) { s.sx.x = s.x; s.sx.v = 0 }
       if (s.x < -0.3 * W || s.x > 1.3 * W) s.vis = 0
     }
     // местене и размер от редактора на кадъра
@@ -200,32 +225,47 @@ function demoVoice (t, who, n) {
 /* ---------- движение ---------- */
 
 function updateBeat (t, m) {
-  beat.avg += (m.bass - beat.avg) * 0.04
+  beat.avg = approach(beat.avg, m.bass, 0.04)
   if (m.bass > beat.avg * 1.3 && m.bass > 0.2 && t - beat.last > 0.28) { beat.last = t; beat.env = 1 }
-  beat.env *= 0.86
-  beat.level += (Math.min(1, m.rms * 5) - beat.level) * 0.1
+  beat.env = decay(beat.env, 0.86)
+  beat.level = approach(beat.level, Math.min(1, m.rms * 5), 0.1)
 }
 
 /**
- * o = { exp, side (+1 партньорът е вдясно), flip, partnerTalk, active, duo, pos }
+ * Движението на една кукла за текущия кадър.
+ * o = { exp, side (+1 партньорът е вдясно), flip, partnerTalk, active, duo, pos, lip, seed }
+ *
+ * Всичко е по време (dt), не по кадри — еднакво бързо при 30, 60 и 120 кадъра в секунда.
+ * Пружините дават естествен отскок: челюстта, киманията, обръщането на главата, косата, изражението.
  */
 function updatePuppet (p, t, dt, a, o) {
-  const lip = o.lip
+  const lip = o.lip, seed = o.seed || 0
+
+  // --- уста: бързо отваря, по-бавно затваря; челюстта следва с лек отскок
   const target = clamp((a.rms - lip.gate) * 7 * lip.gain, 0, 1)
-  p.mouth += (target - p.mouth) * (target > p.mouth ? 0.55 : 0.28) // бързо отваря, по-бавно затваря
-  p.wide += (clamp((a.ratio - 0.08) * 3.2, 0, 1) - p.wide) * 0.15
-  p.avg += (a.rms - p.avg) * 0.02
-  if (a.rms > p.avg * 2 && a.rms > lip.gate * 3 && p.kick < 0.2) p.kick = 1 // акцент → веждите подскачат
-  p.kick *= 0.9
-  p.talk += ((p.mouth > 0.08 ? 1 : 0) - p.talk) * 0.03
-  p.quiet = p.mouth > 0.08 ? 0 : (p.quiet || 0) + dt
+  p.mouthT = approach(p.mouthT, target, target > p.mouthT ? 0.7 : 0.32, dt)
+  p.mouth = clamp(spring(p.jaw, p.mouthT, 1700, 58, dt), 0, 1.06)
+  p.wide = approach(p.wide, clamp((a.ratio - 0.08) * 3.2, 0, 1), 0.15, dt)
+  // тъмните гласни („о“, „у“) при отворена уста → по-кръгла уста
+  p.round = approach(p.round, clamp(1 - p.wide * 1.8, 0, 1) * clamp(p.mouth * 2.2, 0, 1), 0.2, dt)
+  p.avg = approach(p.avg, a.rms, 0.02, dt)
+  if (a.rms > p.avg * 2 && a.rms > lip.gate * 3 && p.kick < 0.2) { // акцент: веждите подскачат, главата кимва
+    p.kick = 1
+    p.nod.v += 120
+  }
+  p.kick = decay(p.kick, 0.9, dt)
+  p.talk = approach(p.talk, p.mouth > 0.08 ? 1 : 0, 0.03, dt)
+  p.quiet = p.mouth > 0.08 ? 0 : p.quiet + dt
 
-  // мигане
-  if (t > p.nextBlink) { p.blinkAt = t; p.nextBlink = t + 2 + Math.random() * 3.5 }
+  // --- мигане: бързо затваряне, по-бавно отваряне; понякога двойно; по-често, докато говори
+  if (t > p.nextBlink) {
+    p.blinkAt = t
+    p.nextBlink = t + (Math.random() < 0.16 ? 0.3 : (p.talk > 0.5 ? 1.7 : 2.5) + Math.random() * 3.2)
+  }
   const bt = t - p.blinkAt
-  p.blink = bt < 0.16 ? Math.sin(bt / 0.16 * Math.PI) : 0
+  p.blink = bt < 0.065 ? bt / 0.065 : bt < 0.1 ? 1 : bt < 0.25 ? 1 - ease((bt - 0.1) / 0.15) : 0
 
-  // поглед: показалец > към партньора > в камерата > свободно
+  // --- поглед: показалец > към партньора > в камерата > свободно
   const dir = o.flip ? -1 : 1 // огледалната кукла има обърнати оси
   let tiltBias = 0, forced = null
   if (o.active && t - ptr.time < 1.5) {
@@ -238,42 +278,75 @@ function updatePuppet (p, t, dt, a, o) {
   } else if (ui.gaze === 'camera') {
     forced = { x: 0, y: 0 }
   }
-  if (forced) { p.lx = forced.x; p.ly = forced.y; p.nextLook = t + 0.6 } else if (t > p.nextLook) {
-    const r = Math.random()
+  if (forced) {
+    if (Math.abs(forced.x - p.lx) > 0.7 && Math.random() < 0.6) p.blinkAt = t // голямо обръщане на погледа → мигване
+    p.lx = forced.x; p.ly = forced.y; p.nextLook = t + 0.6
+  } else if (t > p.nextLook) {
+    const r = Math.random(), was = p.lx
     p.lx = r < 0.6 ? 0 : (Math.random() - 0.5) * 1.6
     p.ly = r < 0.6 ? 0 : (Math.random() - 0.5) * 0.8
+    if (Math.abs(p.lx - was) > 0.7 && Math.random() < 0.5) p.blinkAt = t
     p.nextLook = t + 0.8 + Math.random() * 2.5
   }
-  p.lookX += (p.lx - p.lookX) * 0.25
-  p.lookY += (p.ly - p.lookY) * 0.25
+  // очите скачат бързо (сакада) и после трепкат едва-едва около точката
+  if (t > p.nextMicro) { p.mx = (Math.random() - 0.5) * 0.08; p.my = (Math.random() - 0.5) * 0.06; p.nextMicro = t + 0.25 + Math.random() * 0.6 }
+  p.lookX = approach(p.lookX, p.lx + p.mx, 0.45, dt)
+  p.lookY = approach(p.lookY, p.ly + p.my, 0.45, dt)
+  // главата се обръща след очите (с малко закъснение)
+  p.yaw = spring(p.yawS, clamp(p.lookX * 0.6, -0.7, 0.7), 70, 15, dt)
 
+  // --- наклон: от време на време, повече докато говори
   if (t > p.nextTilt) { p.tiltT = (Math.random() - 0.5) * 0.12 * (0.4 + p.talk); p.nextTilt = t + 1.2 + Math.random() * 2.5 }
-  p.tilt += (p.tiltT + tiltBias * dir - p.tilt) * 0.06
 
+  // --- слуша: от време на време кимва („аха“)
+  const listening = o.duo && o.partnerTalk > 0.5 && p.talk < 0.3
+  if (listening && t > p.nextNod) { p.nod.v += 70 + Math.random() * 60; p.nextNod = t + 2 + Math.random() * 3.5 }
+  else if (!listening && p.nextNod < t) p.nextNod = t + 1.2
+
+  // --- изражение: всяко поле е пружина — сменя се живо, с лек отскок
   const E = EXPRESSIONS[o.exp] || EXPRESSIONS.calm
+  if (o.exp !== p.lastExp) { // „играе“ смяната: изненада — главата се дръпва нагоре, яд — навежда се, усмивка — подскача
+    p.nod.v += { surp: -170, angry: 90, smile: -70, calm: 0 }[o.exp] || 0
+    if (o.exp === 'surp') p.blinkAt = t - 0.3 // без мигане точно в този миг
+    p.lastExp = o.exp
+  }
   // автопилот: когато мълчи и е „спокоен“, от време на време се усмихва леко
   let soft = 0
-  if (P.autopilot && o.exp === 'calm' && p.quiet > 2.5) soft = (Math.sin(t * 0.45 + (o.seed || 0)) > 0.35 ? 0.55 : 0)
+  if (P.autopilot && o.exp === 'calm' && p.quiet > 2.5) soft = (Math.sin(t * 0.45 + seed) > 0.35 ? 0.55 : 0)
   for (const key in E) {
     const goal = soft ? E[key] + (EXPRESSIONS.smile[key] - E[key]) * soft : E[key]
-    p.exp[key] += (goal - p.exp[key]) * 0.15
+    p.exp[key] = spring(p.es[key], goal, 130, 17, dt)
   }
 
-  // глава и тяло: говор + ритъм + хедбенг
+  // --- глава и тяло: говор + ритъм + хедбенг
   const groove = beat.env * S.nod * (6 + 30 * S.nod) * (1 - p.talk * 0.7)
-  let hy = p.mouth * 5 - p.kick * 4 + groove, sq = groove * 0.0012, hair = Math.sin(t * 1.3) * 0.03 - beat.env * S.nod * 0.25
-  let by = -p.mouth * 2 + groove * 0.2
-  if (ui.hb || ui.autoHb) { // ~126 BPM
+  const hb = ui.hb || ui.autoHb
+  // хедбенгът се засилва и стихва плавно (за ~0,3 сек), а не започва/спира рязко
+  p.hbAmp = approach(p.hbAmp, hb ? 1 : 0, 0.12, dt)
+  let hy = p.mouth * 5 + groove, sq = groove * 0.0012, by = -p.mouth * 2 + groove * 0.2, hairGoal
+  if (p.hbAmp > 0.01) { // ~126 BPM
     p.hbT += dt
-    const ph = p.hbT * Math.PI * 2 * 2.1, d = (1 - Math.cos(ph)) / 2
-    hy += d * 38; sq = d * 0.06; hair = -Math.sin(ph) * 0.35; by = d * 8; p.tilt *= 0.9
-  }
-  p.headY += (hy - p.headY) * 0.5
-  p.headX = Math.sin(t * 0.6 + (o.seed || 0)) * 3
-  p.squash = sq
-  p.hair += (hair - p.hair) * 0.4
-  p.bodyY = by
+    const ph = p.hbT * Math.PI * 2 * 2.1, d = (1 - Math.cos(ph)) / 2 * p.hbAmp
+    hy += d * 38; sq += d * 0.06; by += d * 8
+    if (hb) hairGoal = -Math.sin(ph) * 0.35 * p.hbAmp
+  } else p.hbT = 0
+  p.tilt = spring(p.tiltS, (p.tiltT + tiltBias * dir) * (1 - p.hbAmp), 45, 11, dt)
+  const prevY = p.headY
+  p.hyBase = approach(p.hyBase, hy, 0.5, dt)
+  p.headY = p.hyBase + spring(p.nod, 0, 260, 19, dt)
+  p.headX = drift(t, seed) * 4 + p.yaw * 10
+  p.squash = sq + clamp(-p.nod.v * 0.00012, -0.02, 0.02)
+  // коса и уши: закъсняват след главата и се люлеят (инерция)
+  const vy = (p.headY - prevY) / Math.max(dt, 1e-3)
+  if (hairGoal === undefined) hairGoal = Math.sin(t * 1.3) * 0.03 - beat.env * S.nod * 0.25 - clamp(vy * 0.002, -0.22, 0.22) + clamp(p.tiltS.v * 0.12, -0.15, 0.15)
+  p.hair = spring(p.hairS, hairGoal, 90, 7, dt)
+  // тялото следва главата с малко закъснение
+  p.bodyY = spring(p.bodyS, by, 140, 15, dt)
+  p.bodyX = approach(p.bodyX, p.headX * 0.3, 0.08, dt)
 }
+
+// за тестовете: движението на една кукла, без да се рисува нищо
+export const _motion = { makePuppet, updatePuppet, approach, spring, decay }
 
 /* ---------- надписи и ефекти ---------- */
 
@@ -283,7 +356,9 @@ function drawLogo () {
   const f = fitFont(ctx, S.channel, 900, 26 * k, 'Unbounded, sans-serif', W * 0.5)
   const p = 14 * k, h = f.size + p * 1.4, w = f.w + p * 2 + 8 * k
   withTf('logo', { x: x0, y: y0, w, h }, () => {
-    ctx.save(); ctx.translate(x0, y0); ctx.rotate(-0.035)
+    // стикерът леко „подскача“ с удара на музиката
+    const bump = beat.env * S.nod * 0.012
+    ctx.save(); ctx.translate(x0 + w / 2, y0 + h / 2); ctx.rotate(-0.035 + bump); ctx.scale(1 + bump, 1 + bump); ctx.translate(-w / 2, -h / 2)
     ctx.font = `900 ${f.size}px Unbounded, sans-serif`
     ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(6 * k, 6 * k, w, h)
     ctx.fillStyle = C.logoBg || '#f2ece2'; ctx.fillRect(0, 0, w, h)
@@ -295,7 +370,7 @@ function drawLogo () {
 
 /** Лента: при соло — групата, при интервю — гостът. Скритите с отметка полета не се показват. */
 function drawLowerThird (duo, L) {
-  lay.ltp += ((ui.lower ? 1 : 0) - lay.ltp) * 0.12
+  lay.ltp = approach(lay.ltp, ui.lower ? 1 : 0, 0.09)
   const p = lay.ltp, sh = S.show
   // името на госта — само при двама; при 3–4 кукли лентата е за групата (иначе застава върху гостите)
   const guest = duo && L.shown.length === 2 && ((sh.guestName && S.guestName.trim()) || (sh.guestRole && S.guestRole.trim()))
@@ -304,7 +379,7 @@ function drawLowerThird (duo, L) {
   const C = S.colors || {}
   const acc = C.lowerBg || (guest ? S.guest.acc : S.host.acc)
   if (p < 0.01 || S.show.lower === false || (!title.trim() && !sub.trim())) return
-  const e = 1 - Math.pow(1 - p, 3), v = S.fmt === 'v'
+  const v = S.fmt === 'v'
   // при интервю лентата е под госта (вдясно); водещият долу в ъгъла — лентата е от другата страна
   const pipBottom = L.pip > 0.5 && S.pipCorner[0] === 'b'
   let right = guest && !v
@@ -322,19 +397,25 @@ function drawLowerThird (duo, L) {
   const bw = Math.max(w1, w2 + 14 * k)
   const bx = right ? W - x0 - bw : x0
   withTf('lower', { x: bx, y: y0, w: bw, h: h1 + (sub.trim() ? h2 : 0) }, () => {
+    // влиза на две стъпки: заглавието с лек отскок, вторият ред — малко след него (излиза в обратен ред)
+    const sgn = right ? 1 : -1, D = bw + x0 + 60 * k
+    const e1 = easeBack(p * 1.25), e2 = easeOut(p * 1.25 - 0.25)
     ctx.save()
-    if (right) ctx.translate(W - x0 - bw + (1 - e) * (bw + x0 + 60 * k), y0) // плъзга се отдясно
-    else ctx.translate(x0 - (1 - e) * (Math.max(w1, w2) + x0 + 60 * k), y0) // плъзга се отляво
+    ctx.translate(right ? W - x0 - bw : x0, y0)
     ctx.globalAlpha = Math.min(1, p * 1.5); ctx.textBaseline = 'middle'
     if (title.trim()) {
+      ctx.save(); ctx.translate(sgn * (1 - e1) * D, 0)
       ctx.fillStyle = acc; ctx.fillRect(0, 0, w1, h1)
       ctx.fillStyle = C.lowerInk || inkFor(acc); ctx.font = `900 ${bf.size}px Unbounded, sans-serif`
       ctx.fillText(title, pad, h1 / 2 + 2 * k, max)
+      ctx.restore()
     }
-    if (sub.trim()) {
+    if (sub.trim() && e2 > 0) {
+      ctx.save(); ctx.translate(sgn * (1 - e2) * D, 0)
       ctx.fillStyle = C.subBg || '#0d0c0c'; ctx.fillRect(14 * k, h1, w2, h2)
       ctx.fillStyle = C.subInk || '#f2ece2'; ctx.font = `500 ${26 * k}px Rubik, sans-serif`
       ctx.fillText(sub, 14 * k + pad, h1 + h2 / 2 + k, max)
+      ctx.restore()
     }
     ctx.restore()
   })
@@ -395,34 +476,63 @@ function drawRecFrame (t) {
   ctx.restore()
 }
 
+/**
+ * Зърното: 3 плочки шум 512×512 (зрънца 2×2 px), прозрачността е вътре в плочката —
+ * рисува се без мащаб и без globalAlpha, което е многократно по-бързо.
+ */
 function makeFx () {
   grainP = []
   for (let i = 0; i < 3; i++) {
-    const c = document.createElement('canvas'); c.width = c.height = 256
-    const g = c.getContext('2d'), d = g.createImageData(256, 256)
-    for (let j = 0; j < d.data.length; j += 4) { const v = Math.random() * 255; d.data[j] = d.data[j + 1] = d.data[j + 2] = v; d.data[j + 3] = 255 }
+    const c = document.createElement('canvas'); c.width = c.height = 512
+    const g = c.getContext('2d'), d = g.createImageData(512, 512)
+    for (let y = 0; y < 512; y += 2) {
+      for (let x = 0; x < 512; x += 2) {
+        const v = Math.random() * 255
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const j = ((y + dy) * 512 + x + dx) * 4
+          d.data[j] = d.data[j + 1] = d.data[j + 2] = v; d.data[j + 3] = 15 // ≈ 6 %
+        }
+      }
+    }
     g.putImageData(d, 0, 0)
     grainP.push(ctx.createPattern(c, 'repeat'))
   }
-  const s = document.createElement('canvas'); s.width = 4; s.height = 4
-  const sg = s.getContext('2d'); sg.fillStyle = 'rgba(0,0,0,.22)'; sg.fillRect(0, 0, 4, 2)
-  scanP = ctx.createPattern(s, 'repeat')
+  fxCache = null
 }
+
+let fxCache = null
+/**
+ * Тъмните краища и линиите на екрана не се менят — рисуват се веднъж в един слой с размера на кадъра
+ * и после само се копират 1:1 (вместо градиент и шарка на всеки кадър).
+ */
+function staticFx (vig, scan) {
+  const key = [W, H, vig, scan].join('|')
+  if (!fxCache || fxCache.key !== key) {
+    const c = document.createElement('canvas'); c.width = W; c.height = H
+    const g = c.getContext('2d')
+    if (vig) {
+      const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)')
+      g.fillStyle = vg; g.fillRect(0, 0, W, H)
+    }
+    if (scan) { g.fillStyle = g.createPattern(scanSource(), 'repeat'); g.fillRect(0, 0, W, H) }
+    fxCache = { c, key }
+  }
+  return fxCache.c
+}
+const scanSource = () => { const s = document.createElement('canvas'); s.width = 4; s.height = 4; const sg = s.getContext('2d'); sg.fillStyle = 'rgba(0,0,0,.22)'; sg.fillRect(0, 0, 4, 2); return s }
 
 function drawFx () {
   if (S.bg === 'green') return // чист фон за изрязване
-  if (S.show.vignette !== false) {
-    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75)
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)')
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H)
-  }
-  if (S.grain) {
-    const ox = Math.random() * 256, oy = Math.random() * 256
-    ctx.save(); ctx.globalAlpha = 0.06; ctx.scale(2, 2); ctx.translate(-ox, -oy)
-    ctx.fillStyle = grainP[Math.floor(Math.random() * 3)]; ctx.fillRect(ox, oy, W / 2, H / 2)
+  const vig = S.show.vignette !== false, scan = !!S.scan
+  if (vig || scan) ctx.drawImage(staticFx(vig, scan), 0, 0)
+  if (S.grain && grainP.length) {
+    // всеки кадър — друга плочка и друго отместване (цели пиксели)
+    const ox = Math.floor(Math.random() * 512), oy = Math.floor(Math.random() * 512)
+    ctx.save(); ctx.translate(-ox, -oy)
+    ctx.fillStyle = grainP[Math.floor(Math.random() * grainP.length)]; ctx.fillRect(ox, oy, W, H)
     ctx.restore()
   }
-  if (S.scan) { ctx.fillStyle = scanP; ctx.fillRect(0, 0, W, H) }
 }
 
 /* ---------- автопилот ---------- */
@@ -485,9 +595,25 @@ function drawOverlay (t, L, duo) {
 
 /* ---------- кадър ---------- */
 
+let lastError = ''
+/** Един кадър. Следващият се заявява най-напред — грешка в рисуването не бива да спре анимацията завинаги. */
 function frame (now) {
-  const t = now / 1000, dt = Math.min(0.1, t - (last || t))
+  raf = requestAnimationFrame(frame)
+  try {
+    draw(now)
+  } catch (e) {
+    const msg = String(e?.message || e)
+    if (msg !== lastError) { lastError = msg; console.error('[кадър]', e) } // веднъж, а не 60 пъти в секунда
+    // недовършеният кадър може да е оставил save() без restore() — чисто начало за следващия
+    try { if (ctx?.reset) ctx.reset(); else ctx?.setTransform(1, 0, 0, 1, 0, 0) } catch { /* */ }
+  }
+}
+
+function draw (now) {
+  if (!ctx) return
+  const t = now / 1000, dt = Math.min(0.1, Math.max(0.001, t - (last || t - 1 / 60)))
   last = t
+  DT = dt
 
   tickPerformance()
   S = viewAt(position()) // настройките + промените във времето
@@ -539,11 +665,10 @@ function frame (now) {
   drawOverlay(t, L, duo)
   lastLayout = L
 
+  rt.frameMs = (rt.frameMs || 0) * 0.95 + (performance.now() - now) * 0.05 // колко струва кадърът (средно)
   const lv = { music: beat.level }
   for (const c of all) lv[c.voice] = demo ? 0 : clamp(voice[c.id].rms * 6, 0, 1)
   for (const id in meters) if (meters[id]) meters[id].style.width = ((lv[id] || 0) * 100).toFixed(1) + '%'
-
-  raf = requestAnimationFrame(frame)
 }
 
 /** Кутийка на кукла (за избор в редактора на кадъра): от прическата до кръста, в рамките на кадъра. */

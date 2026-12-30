@@ -48,7 +48,10 @@ function getCookie(request, name) {
   const header = request.headers.get('cookie') || ''
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=')
-    if (k === name) return decodeURIComponent(v.join('='))
+    if (k === name) {
+      // повредена бисквитка (напр. „%E0“) не бива да сваля целия сайт с 500 — смятаме я за липсваща
+      try { return decodeURIComponent(v.join('=')) } catch { return null }
+    }
   }
   return null
 }

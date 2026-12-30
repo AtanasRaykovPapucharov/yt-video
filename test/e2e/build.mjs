@@ -2,5 +2,5 @@
 import { execSync } from 'node:child_process'
 execSync('npx quasar build', {
   stdio: 'inherit',
-  env: { ...process.env, UG_SUPABASE_URL: 'http://127.0.0.1:54399', UG_SUPABASE_KEY: 'sb_publishable_e2e', UG_INLINE: '' }
+  env: { ...process.env, UG_SUPABASE_URL: 'http://127.0.0.1:54399', UG_SUPABASE_KEY: 'sb_publishable_e2e', UG_INLINE: '', UG_HUB: '0' }
 })

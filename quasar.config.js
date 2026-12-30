@@ -36,6 +36,10 @@ export default defineConfig((/* ctx */) => {
 
     css: ['app.scss'],
 
+    // връзката с Game Book Hub (адрес, бутон) — само в истинския сайт:
+    // не и в самостоятелната версия (UG_INLINE), нито в e2e тестовете (UG_HUB=0 — без външни скриптове)
+    htmlVariables: { hub: !process.env.UG_INLINE && process.env.UG_HUB !== '0' },
+
     // https://github.com/quasarframework/quasar/tree/dev/extras
     extras: ['material-icons'],
 
