@@ -2,9 +2,10 @@
   <q-layout view="hHh lpR lFr" class="studio">
     <q-header class="ug-head">
       <q-toolbar class="tb">
-        <HubBack />
         <!-- ляво: епизодът -->
         <div class="side left">
+          <!-- обратно към Game Book Hub (блокът „Apps“; само логото – лентата е тясна) -->
+          <gbh-hub-link to="apps" compact style="flex: none"></gbh-hub-link>
           <!-- настройките: бутонът е вляво от логото, чекмеджето се отваря отляво -->
           <q-btn
             flat round dense icon="tune" class="settings-btn" :class="{ on: ui.settings }"
@@ -119,7 +120,6 @@
 </template>
 
 <script setup>
-import HubBack from '../components/HubBack.vue'
 import { computed, onMounted } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
